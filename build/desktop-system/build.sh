@@ -131,7 +131,7 @@ if [ -f "$rootfs/EFI/OTCI/OTCIBOOT.efi" ]; then
 fi
 # bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
 # bootenv=2/3/7 for update / install / restore flows.
-cmdline="rdinit=/sbin/init bootenv=1 lockdown=none console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
+cmdline="rdinit=/sbin/init bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "desktop system artifacts written to $OUT_DIR"
