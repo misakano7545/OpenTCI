@@ -36,17 +36,17 @@ install_binaries "$rootfs" "$BIN_DIR" otci-guesttool
 cp -a build/desktop-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true
 
-echo "otci-desktop" > "$rootfs/etc/hostname"
+echo "misakaos-desktop" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
-OpenTCI Desktop System $VERSION (Alpine Linux $alpine_ver)
+MisakaOS Desktop $VERSION (Alpine Linux $alpine_ver)
 Guest agent: http://127.0.0.1:39601  Signal: ws://0.0.0.0:12377/signal  Ability: http://127.0.0.1:39602
 EOF
 cat > "$rootfs/etc/os-release" <<EOF
-NAME="OpenTCI Desktop"
-ID=opentci-desktop
+NAME="MisakaOS Desktop"
+ID=misakaos-desktop
 ID_LIKE=alpine
 VERSION_ID="$VERSION"
-PRETTY_NAME="OpenTCI Desktop System $VERSION"
+PRETTY_NAME="MisakaOS Desktop $VERSION"
 HOME_URL="https://github.com/misakano7545/OpenTCI"
 EOF
 if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; then
@@ -103,6 +103,6 @@ pack_initramfs "$rootfs" "$iso_dir/boot/initrd.gz"
 # bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
 # bootenv=2/3/7 for update / install / restore flows.
 cmdline="rdinit=/sbin/init bootenv=1 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
-build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "OpenTCI Desktop System $VERSION" "$cmdline"
+build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "desktop system artifacts written to $OUT_DIR"

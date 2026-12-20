@@ -41,4 +41,4 @@ if [ -s /mnt/disk/config/device-name ]; then
 fi
 
 # Hostname default for the live desktop environment.
-[ -f /etc/hostname ] || printf 'otci-desktop\n' > /etc/hostname
+[ -f /etc/hostname ] || printf 'misakaos-desktop\n' > /etc/hostname

@@ -52,17 +52,17 @@ ln -sf k3s "$rootfs/usr/local/bin/crictl"
 cp -a build/server-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* 2>/dev/null || true
 
-echo "otci-server" > "$rootfs/etc/hostname"
+echo "misakaos-server" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
-OpenTCI Server System $VERSION (Alpine Linux $alpine_ver)
+MisakaOS Server $VERSION (Alpine Linux $alpine_ver)
 Console: http://<server-ip>:33633  Image service: http://<server-ip>:60088  Upgrader: https://<server-ip>:60180
 EOF
 cat > "$rootfs/etc/os-release" <<EOF
-NAME="OpenTCI Server"
-ID=opentci
+NAME="MisakaOS Server"
+ID=misakaos
 ID_LIKE=alpine
 VERSION_ID="$VERSION"
-PRETTY_NAME="OpenTCI Server System $VERSION"
+PRETTY_NAME="MisakaOS Server $VERSION"
 HOME_URL="https://github.com/misakano7545/OpenTCI"
 EOF
 # Serial console for headless virtual machines.
@@ -115,7 +115,7 @@ cp "$kernel" "$pxe_root/vmlinuz"
 cp "$iso_dir/boot/initrd.gz" "$pxe_root/initrd.gz"
 cat > "$pxe_root/grub.cfg" <<EOF
 set timeout=3
-menuentry "OpenTCI Server System $VERSION (PXE)" {
+menuentry "MisakaOS Server $VERSION (PXE)" {
     linux /vmlinuz $cmdline
     initrd /initrd.gz
 }
@@ -138,6 +138,6 @@ EOF
 fi
 
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
-build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "OpenTCI Server System $VERSION" "$cmdline"
+build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "MisakaOS Server $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "server system artifacts written to $OUT_DIR"
