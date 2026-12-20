@@ -83,7 +83,7 @@ fi
 # depends on parsing blkid output (busybox blkid differs by image).
 UUID_ROOT=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 # force RFC 4122 version-4 / variant-10 bits
-UUID_ROOT=$(printf '%s' "$UUID_ROOT" | awk '{r=substr($0,1,12) "4" substr($0,14,2); c=substr($0,17,1); if (index("89ab", c)==0) c="a"; print substr(r,1,16) c substr(r,18)}')
+UUID_ROOT=$(printf '%s' "$UUID_ROOT" | awk '{r=substr($0,1,12) "4" substr($0,14,3); c=substr($0,17,1); if (index("89ab", c)==0) c="a"; print r c substr($0,18,15)}')
 UUID_ROOT=$(printf '%s' "$UUID_ROOT" | awk '{print substr($0,1,8)"-"substr($0,9,4)"-"substr($0,13,4)"-"substr($0,17,4)"-"substr($0,21,12)}')
 mkfs.ext4 -F -q -L otci-root -U "$UUID_ROOT" "$ROOTDEV"
 if [ "$COEXIST" = 0 ]; then
