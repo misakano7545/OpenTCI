@@ -91,6 +91,11 @@ jobs:
           done
           if [ "$ok" != 1 ]; then echo "server VM SSH timeout"; tail -120 server-serial.log; kill "$(cat server.pid)" || true; exit 1; fi
           $SSH 'sh -s' < build/vmtest/server-checks.sh
+          # upgrader -> k3s real activation/rollback: build two packages on the host
+          python3 build/vmtest/make-upgrade-pkgs.py /tmp
+          SCP="scp -i $RUNNER_TEMP/vmkey -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          $SCP /tmp/upg-a.zip /tmp/upg-b.zip root@127.0.0.1:/tmp/
+          $SSH 'sh -s' < build/vmtest/upgrader-k3s.sh
           # installer failure path: unknown device must fail without leaving mounts behind
           $SSH 'otci-install --yes /dev/vda-nonexistent >/dev/null 2>&1; echo "failpath-exit=$?"; mount | grep -c otci-target || true'
           $SSH 'sh -s' < build/vmtest/coexist-install.sh
@@ -167,7 +172,7 @@ jobs:
             -drive if=pflash,format=raw,file=desktop-vars.fd \
             -cdrom dist/desktop/opentci-desktop-2.6.1-x86_64.iso -boot d \
             -drive file=desktop-disk.qcow2,format=qcow2,if=none,id=d0 -device ich9-ahci,id=ahci -device ide-hd,drive=d0,bus=ahci.0 \
-            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=n0 \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22,hostfwd=tcp:127.0.0.1:5900-:5900 -device virtio-net-pci,netdev=n0 \
             -serial file:desktop-serial.log &
           echo $! > desktop.pid
           SSH="ssh -i $RUNNER_TEMP/vmkey -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
@@ -178,6 +183,8 @@ jobs:
           done
           if [ "$ok" != 1 ]; then echo "desktop VM SSH timeout"; tail -120 desktop-serial.log; kill "$(cat desktop.pid)" || true; exit 1; fi
           $SSH 'otci-install --yes /dev/sda && lsblk /dev/sda'
+          $SSH 'sh -s' < build/vmtest/desktop-vnc.sh
+          python3 build/vmtest/vnc_grab.py 127.0.0.1 5900 vnc-frame.ppm
           set +e
           $SSH 'sh -s' < build/vmtest/desktop-checks.sh
           rc=$?
@@ -224,4 +231,5 @@ jobs:
             server-bios-serial.log
             server-multi-serial.log
             desktop-installed-serial.log
+            vnc-frame.ppm
           if-no-files-found: ignore

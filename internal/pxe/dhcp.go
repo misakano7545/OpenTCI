@@ -83,6 +83,7 @@ func StartDHCP(cfg DHCPConfig) (*DHCPServer, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = enablePktInfo(conn) // replies go back out the interface that asked (multi-NIC hosts)
 	s := &DHCPServer{
 		cfg: cfg, conn: conn, leases: map[string]Lease{},
 		exclude: map[string]bool{}, bcast: enableBroadcast(conn) == nil,
@@ -128,7 +129,7 @@ func (s *DHCPServer) Leases() []Lease {
 func (s *DHCPServer) serve() {
 	buf := make([]byte, 1500)
 	for {
-		n, from, err := s.conn.ReadFromUDP(buf)
+		n, from, ifidx, err := readPacket(s.conn, buf)
 		if err != nil {
 			return
 		}
@@ -140,34 +141,33 @@ func (s *DHCPServer) serve() {
 		if reply == nil {
 			continue
 		}
-		s.reply(reply, from, pkt, broadcast)
+		s.reply(reply, from, pkt, broadcast, ifidx)
 	}
 }
 
-func (s *DHCPServer) reply(b []byte, from *net.UDPAddr, req *dhcpPacket, broadcast bool) {
+func (s *DHCPServer) reply(b []byte, from *net.UDPAddr, req *dhcpPacket, broadcast bool, ifidx int) {
 	// Test and relay clients arrive from a specific port: answer them directly.
 	if from != nil && from.Port != 68 && !from.IP.IsUnspecified() {
-		_, _ = s.conn.WriteToUDP(b, from)
+		_ = writePacket(s.conn, b, from, 0)
 		return
 	}
 	if req.GIAddr != [4]byte{} {
-		port := 67
-		_, _ = s.conn.WriteToUDP(b, &net.UDPAddr{IP: net.IP(req.GIAddr[:]), Port: port})
+		_ = writePacket(s.conn, b, &net.UDPAddr{IP: net.IP(req.GIAddr[:]), Port: 67}, ifidx)
 		return
 	}
 	if broadcast || req.CIAddr == [4]byte{} {
 		if s.bcast {
-			_, _ = s.conn.WriteToUDP(b, &net.UDPAddr{IP: net.IPv4bcast, Port: 68})
+			_ = writePacket(s.conn, b, &net.UDPAddr{IP: net.IPv4bcast, Port: 68}, ifidx)
 			return
 		}
 		yi := net.IP(req.YIAddr[:])
 		if yi.IsUnspecified() {
 			return
 		}
-		_, _ = s.conn.WriteToUDP(b, &net.UDPAddr{IP: yi, Port: 68})
+		_ = writePacket(s.conn, b, &net.UDPAddr{IP: yi, Port: 68}, ifidx)
 		return
 	}
-	_, _ = s.conn.WriteToUDP(b, &net.UDPAddr{IP: net.IP(req.CIAddr[:]), Port: 68})
+	_ = writePacket(s.conn, b, &net.UDPAddr{IP: net.IP(req.CIAddr[:]), Port: 68}, ifidx)
 }
 
 type dhcpPacket struct {

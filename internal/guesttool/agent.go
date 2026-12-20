@@ -150,15 +150,20 @@ func (a *Agent) efiVars() map[string]string {
 	for k, v := range a.efiCache {
 		out[k] = v
 	}
+	seen := map[string]bool{}
 	if dir := a.efivarDir(); common.PathExists(dir) {
 		for name := range out {
 			if v, ok := readEFIVarValue(dir, name); ok {
 				out[name] = v
+				seen[name] = true
 			}
 		}
-	} else if dev := diskVarDevice(); dev != "" {
+	}
+	if dev := diskVarDevice(); dev != "" {
 		for name, v := range diskVars(dev) {
-			out[name] = v
+			if !seen[name] { // efivarfs wins where it has the variable
+				out[name] = v
+			}
 		}
 	}
 	return out
@@ -178,12 +183,19 @@ func (a *Agent) setEfiVar(name, value string) error {
 	a.mu.Unlock()
 	err := common.AtomicWriteFile(a.statePath("efivars.json"), blob, 0o644)
 	if dir := a.efivarDir(); common.PathExists(dir) {
-		if werr := writeEFIVarValue(dir, name, value); werr != nil {
+		if werr := writeEFIVarValue(dir, name, value); werr == nil {
+			_ = os.Remove(a.statePath("efivar-last-error"))
+			return err
+		} else {
 			_ = os.WriteFile(a.statePath("efivar-last-error"), []byte(werr.Error()), 0o644)
-			return werr
+			// Firmware may reject variables it has no template for (OVMF EINVAL);
+			// fall through to the disk variable block when one is configured.
+			if diskVarDevice() == "" {
+				return werr
+			}
 		}
-		_ = os.Remove(a.statePath("efivar-last-error"))
-	} else if dev := diskVarDevice(); dev != "" {
+	}
+	if dev := diskVarDevice(); dev != "" {
 		if werr := setDiskVar(dev, name, value); werr != nil {
 			_ = os.WriteFile(a.statePath("efivar-last-error"), []byte(werr.Error()), 0o600)
 			return werr

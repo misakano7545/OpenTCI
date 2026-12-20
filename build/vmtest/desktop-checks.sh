@@ -25,6 +25,16 @@ otci-guesttool efivar set BootOrder 42
 od -An -tx1 "$VDIR/BootOrder-$VGUID"
 otci-guesttool efivar get BootOrder || true
 ls "$VDIR/BootOrder-$VGUID" >/dev/null
+echo "== new firmware var -> diskvar fallback"
+if otci-guesttool efivar set OtciProbe 1 2>/dev/null; then
+    echo "OVMF accepted a brand new variable"
+else
+    echo "OVMF rejected new var (expected EINVAL); writing to diskvar block"
+    dd if=/dev/zero of=/tmp/diskvar.img bs=1024 count=600 2>/dev/null
+    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar set OtciProbe 1
+    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar get OtciProbe | grep -q '"value": "1"'
+    echo "DISKVAR-FALLBACK-OK"
+fi
 echo "== multicast IGMP selftest"
 otci-guesttool selftest multicast --group 239.10.10.10 --port 47777
 echo "== kexec switch"

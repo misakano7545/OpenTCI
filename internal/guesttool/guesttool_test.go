@@ -598,3 +598,35 @@ func TestSuperConnectEncryptedFrames(t *testing.T) {
 		t.Fatalf("sign = %v want %s", inner["sign"], want)
 	}
 }
+
+func TestEFIVarWriteFailureFallsBackToDiskVar(t *testing.T) {
+	dir := t.TempDir()
+	efiDir := filepath.Join(dir, "efivars")
+	if err := os.MkdirAll(efiDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty directory at the variable path makes the efivarfs write fail.
+	blocker := filepath.Join(efiDir, "BootGuestOS-"+efiVarGUID)
+	if err := os.MkdirAll(blocker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blocker, "x"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dev := filepath.Join(dir, "disk.img")
+	if err := os.WriteFile(dev, make([]byte, 512*1100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTCI_GT_EFIVARS_DIR", efiDir)
+	t.Setenv("OTCI_GT_DISKVAR_DEV", dev)
+	a := newTestAgent(t)
+	if err := a.SetEFIVar("BootGuestOS", "1"); err != nil {
+		t.Fatalf("SetEFIVar should fall back to diskvar: %v", err)
+	}
+	if got := diskVars(dev)["BootGuestOS"]; got != "1" {
+		t.Fatalf("diskvar BootGuestOS = %q", got)
+	}
+	if v, _ := a.EFIVar("BootGuestOS"); v != "1" {
+		t.Fatalf("EFIVar read back = %q", v)
+	}
+}
