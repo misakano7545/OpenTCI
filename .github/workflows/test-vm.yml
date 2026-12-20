@@ -118,6 +118,26 @@ jobs:
           if [ "$ok" != 1 ]; then echo "installed server VM SSH timeout"; tail -120 server-installed-serial.log; kill "$(cat server-installed.pid)" || true; exit 1; fi
           $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; sleep 3; curl -sf http://127.0.0.1:33633/check-server-started; echo; rc-service otci-console status; tail -20 /var/log/otci-console.log; ls -la /data/console'
           kill "$(cat server-installed.pid)" || true
+      - name: Boot multi-OS shared-ESP disk via shared menu (no ISO)
+        run: |
+          set -euo pipefail
+          OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
+          qemu-system-x86_64 -machine q35 -m 2048 -smp 2 -display none -no-reboot \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=server-vars.fd \
+            -drive file=server-extra.qcow2,format=qcow2,if=virtio -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2226-:22 -device virtio-net-pci,netdev=n0 \
+            -serial file:server-multi-serial.log &
+          echo $! > server-multi.pid
+          SSH="ssh -i $RUNNER_TEMP/vmkey -p 2226 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          ok=0
+          for i in $(seq 1 150); do
+            if $SSH true 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "multi-OS VM SSH timeout"; tail -80 server-multi-serial.log; kill "$(cat server-multi.pid)" || true; exit 1; fi
+          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; test "$(findmnt -no SOURCE /)" = /dev/vda2 && echo MULTI-OS-MENU-BOOT-OK'
+          kill "$(cat server-multi.pid)" || true
       - name: Boot installed server disk in BIOS (SeaBIOS) mode over IDE
         run: |
           set -euo pipefail
@@ -202,5 +222,6 @@ jobs:
             desktop-serial.log
             server-installed-serial.log
             server-bios-serial.log
+            server-multi-serial.log
             desktop-installed-serial.log
           if-no-files-found: ignore

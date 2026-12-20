@@ -22,7 +22,7 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-system-x86_64 qemu-img ovmf device-mapper util-linux e2fsprogs dosfstools parted shadow \
-    openssh openssl iptables ip6tables ifupdown-ng kmod grub grub-bios grub-efi \
+    openssh openssl iptables ip6tables ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
     "samba?" "nbd?"
 # The server manages TCI images (create base, diff overlay, restore) and runs QEMU VMs.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd; do

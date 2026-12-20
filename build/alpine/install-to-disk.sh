@@ -34,8 +34,8 @@ if [ -n "$ROOT_PART" ] || [ -n "$ESP_PART" ]; then
     TARGET="/dev/$(lsblk -no PKNAME "$ROOT_PART" 2>/dev/null | head -1)"
 elif [ -z "$TARGET" ]; then
     echo "usage: otci-install [--yes] /dev/sdX | --root-part /dev/sdX3 --esp-part /dev/sdX2" >&2
-    echo "target disks:" >&2
-    lsblk -dno NAME,SIZE,MODEL 2>/dev/null | sed 's/^/  \/dev\//' >&2 || true
+    echo "disks and partitions:" >&2
+    lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID 2>/dev/null | sed 's/^/  /' >&2 || true
     exit 2
 fi
 if [ "$(id -u)" -ne 0 ]; then echo "must run as root" >&2; exit 1; fi
@@ -129,13 +129,18 @@ if [ ! -f "$INITRD" ]; then
     chroot "$ROOTMNT" mkinitfs -o "/boot/initramfs-$KVER" "$KVER"
 fi
 
-# 6. GRUB (UEFI; BIOS stage only for a whole-disk install so a coexisting
-# bootloader's MBR stays untouched).
-chroot "$ROOTMNT" grub-install --target=x86_64-efi --efi-directory=/boot/efi \
-    --boot-directory=/boot --removable --no-nvram
+# 6. GRUB.
+# Whole disk: removable install (\EFI\BOOT\BOOTX64.EFI) + BIOS stage.
+# Coexist (any number of systems): own loader \EFI\misakaos\grubx64.efi, so
+# \EFI\BOOT and every other system's loader stay untouched.
 if [ "$COEXIST" = 0 ]; then
+    chroot "$ROOTMNT" grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+        --boot-directory=/boot --removable --no-nvram
     chroot "$ROOTMNT" grub-install --target=i386-pc --boot-directory=/boot "$TARGET" || \
         echo "warning: BIOS GRUB install failed; UEFI boot still works" >&2
+else
+    chroot "$ROOTMNT" grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+        --boot-directory=/boot --bootloader-id=misakaos --no-nvram
 fi
 
 # 7. grub.cfg (kernel/initrd stay on the root fs).
@@ -147,14 +152,46 @@ if grep -q '^ID=misakaos-desktop' "$ROOTMNT/etc/os-release" 2>/dev/null; then
     CMDLINE="root=UUID=$UUID_ROOT rootfstype=ext4 rw bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 panic=10"
 fi
 CFG="$ROOTMNT/boot/grub/grub.cfg"
-if [ "$COEXIST" = 1 ] && [ -s "$CFG" ]; then
+if [ "$COEXIST" = 1 ]; then
+    # Shared menu on the ESP: every install appends one entry keyed by its root
+    # UUID, so 2..n coexisting systems all show up under the one loader.
+    MENU="$ROOTMNT/boot/efi/EFI/misakaos/menu.cfg"
+    if [ ! -s "$MENU" ]; then
+        printf 'set timeout=5\nset default=0\n' > "$MENU"
+    fi
+    if ! grep -q "misakaos-root:$UUID_ROOT" "$MENU"; then
+        {
+            echo ""
+            echo "# misakaos-root:$UUID_ROOT"
+            echo "menuentry \"MisakaOS $VERSION (installed, root $UUID_ROOT)\" {"
+            echo "    search --fs-uuid --set=root $UUID_ROOT"
+            echo "    linux /boot/vmlinuz-$KVER $CMDLINE"
+            echo "    initrd /boot/initramfs-$KVER"
+            echo "}"
+        } >> "$MENU"
+    fi
+    # This root's grub.cfg only points the loader at the shared ESP menu.
     {
-        echo ""
-        echo "menuentry \"MisakaOS $VERSION (installed)\" {"
-        echo "    linux /boot/vmlinuz-$KVER $CMDLINE"
-        echo "    initrd /boot/initramfs-$KVER"
-        echo "}"
-    } >> "$CFG"
+        echo "if search --fs-uuid --set=esp $UUID_ESP; then"
+        echo "    configfile (\$esp)/EFI/misakaos/menu.cfg"
+        echo "else"
+        echo "    menuentry \"MisakaOS $VERSION (installed)\" {"
+        echo "        search --fs-uuid --set=root $UUID_ROOT"
+        echo "        linux /boot/vmlinuz-$KVER $CMDLINE"
+        echo "        initrd /boot/initramfs-$KVER"
+        echo "    }"
+        echo "fi"
+    } > "$CFG"
+    # Add one firmware boot entry for the loader; other systems' entries and
+    # boot order remain as they were.
+    if command -v efibootmgr >/dev/null 2>&1; then
+        ESP_DISK="/dev/$(lsblk -no PKNAME "$ESPDEV" 2>/dev/null | head -1)"
+        ESP_PNUM=$(cat "/sys/class/block/$(basename "$ESPDEV")/partition" 2>/dev/null || echo 1)
+        efibootmgr -c -d "$ESP_DISK" -p "$ESP_PNUM" -L "MisakaOS" -l '\EFI\misakaos\grubx64.efi' >/dev/null 2>&1 || \
+            echo "warning: could not add a UEFI boot entry; select \\EFI\\misakaos\\grubx64.efi in the firmware boot menu" >&2
+    else
+        echo "warning: efibootmgr not available; select \\EFI\\misakaos\\grubx64.efi in the firmware boot menu" >&2
+    fi
 else
     cat > "$CFG" <<EOF
 set timeout=3

@@ -156,7 +156,7 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 - 云桌面系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow openbox xorg-server xinit x11vnc xterm openssh openssl ifupdown-ng kmod`；可选 `nbd xf86-video-* dbus`。`ovmf` 提供 UEFI 固件，QEMU 用于在终端本机运行客户机镜像。
 - 引导方式：完整 rootfs 打包进 initramfs（`rdinit=/sbin/init`），GRUB 生成可引导 ISO；桌面 ISO 内核参数带 `bootenv=1`、`kexec_load_disabled=0`、`lockdown=none`（Alpine 硬化内核默认禁用 kexec），可通过 GRUB 菜单改为 `2`（升级）/`3`（安装）/`7`（还原），另含 `TCI UEFI QCOW2` 菜单项链式加载 `OTCIBOOT.EFI`。
 - 安装到本地磁盘：服务器与云桌面镜像都带 `otci-install`。从 ISO 启动后在终端执行 `otci-install /dev/sdX`（加 `--yes` 免确认）：自动 GPT 分区（1M BIOS 启动 + 256M ESP + 根 ext4）、拷入 rootfs、`mkinitfs` 生成 initramfs、安装 GRUB（UEFI `--removable` + BIOS 兜底），写入按 UUID 的 fstab 与本地磁盘 `grub.cfg`（桌面含联动/单机两个菜单项）。之后可从磁盘直接启动，不再需要 ISO。失败/中断时脚本用 trap 卸载已挂载分区。
-- 双系统共存：`otci-install --yes --root-part /dev/sdX3 --esp-part /dev/sdX2` 只格式化指定根分区、复用现有 ESP（不重建分区表、不写 MBR），把菜单项追加到现有 `grub.cfg`。
+- 多系统共存（2、3、…、n 个系统）：`otci-install --yes --root-part /dev/sdXn --esp-part /dev/sdXm` 只格式化指定根分区，不重建分区表、不写 MBR、不动 `\EFI\BOOT` 和其它系统的 loader。每个系统装自己的 loader 到 ESP `\EFI\misakaos\grubx64.efi`，并把一条按根分区 UUID 索引的菜单项追加到共享菜单 `\EFI\misakaos\menu.cfg`；各系统根分区自己的 `grub.cfg` 只是 `configfile` 指向该共享菜单，所以安装第 2…n 个系统后菜单里会累积所有条目标。再用 `efibootmgr -c` 添加一条 `MisakaOS` 固件启动项（不改动其它启动项与顺序）。无参数运行 `otci-install` 会列出磁盘与全部分区（名称/大小/文件系统/标签/UUID）供选择。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
 - 云桌面系统 OpenRC 服务：`otci-bootmode`（解析 `bootenv` 与 pending reset，输出 `/run/otci/boot-decision.json`）、`otci-guesttool`。
 - 默认网络：`eth0` DHCP；静态/DHCP 配网使用 `otci-network`：
