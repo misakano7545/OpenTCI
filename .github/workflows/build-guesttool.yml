@@ -1,0 +1,81 @@
+name: Build GuestTool
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/otci-guesttool/**'
+      - 'internal/guesttool/**'
+      - 'internal/common/**'
+      - 'build/guesttool/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/build-guesttool.yml'
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'cmd/otci-guesttool/**'
+      - 'internal/guesttool/**'
+      - 'internal/common/**'
+      - 'build/guesttool/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run GuestTool tests
+        run: go test ./internal/guesttool/... -count=1
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build GuestTool
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          out="dist/guesttool/${{ matrix.goos }}-${{ matrix.goarch }}"
+          mkdir -p "$out"
+          bin="otci-guesttool"
+          [ "$GOOS" = "windows" ] && bin="otci-guesttool.exe"
+          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/otci-guesttool
+          if [ "$GOOS" = "linux" ]; then
+            cp build/guesttool/install.sh "$out/install.sh"
+            cp build/guesttool/otci-guesttool.openrc "$out/otci-guesttool.openrc"
+            chmod +x "$out/install.sh"
+            tar -C "$out" -czf "dist/guesttool/otci-guesttool-${GOOS}-${GOARCH}.tar.gz" .
+          else
+            (cd "$out" && zip -r "../otci-guesttool-${GOOS}-${GOARCH}.zip" .)
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otci-guesttool-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/guesttool/otci-guesttool-${{ matrix.goos }}-${{ matrix.goarch }}.*
+          if-no-files-found: error

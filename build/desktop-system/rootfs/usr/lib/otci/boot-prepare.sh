@@ -1,0 +1,38 @@
+#!/bin/sh
+# Prepare runtime directories and resolve the boot mode for the OpenTCI desktop.
+set -eu
+
+mkdir -p /mnt/disk/config /mnt/disk/log /mnt/disk/download /mnt/disk/hook \
+         /mnt/disk/diff_backup /mnt/disk/log/file_bitmap /mnt/disk/custom_image \
+         /mnt/imgimport /mnt/imgexport /mnt/nbd /mnt/user /mnt/pagefile \
+         /cow /run/otci /var/lib/otci-guesttool
+
+bootenv="$(sed -n 's/.*[[:space:]]bootenv=\([0-9][0-9]*\).*/\1/p' /proc/cmdline | head -1)"
+[ -n "$bootenv" ] || bootenv="1"
+
+pending=""
+if [ -f /cow/.tci_pending_reset ]; then
+    pending="--pending-reset"
+fi
+
+# Resolve through the same table used by the Go agent and boot scripts.
+if [ -x /usr/local/bin/otci-guesttool ]; then
+    # shellcheck disable=SC2086
+    /usr/local/bin/otci-guesttool bootmode --bootenv "$bootenv" $pending > /run/otci/boot-decision.json 2>/dev/null || true
+fi
+if [ ! -s /run/otci/boot-decision.json ]; then
+    printf '{"bootenv":"%s","mode":"normal","action":"--Run","target":"hostos","reason":"fallback"}\n' "$bootenv" > /run/otci/boot-decision.json
+fi
+
+# Publish a simple boot-mode marker for init scripts and operators.
+mode="$(sed -n 's/.*"mode":"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | head -1)"
+printf '%s\n' "${mode:-normal}" > /run/otci/boot-mode
+printf '%s\n' "$bootenv" > /run/otci/bootenv
+
+# Device name stored on the data disk, when present.
+if [ -s /mnt/disk/config/device-name ]; then
+    hostname "$(cat /mnt/disk/config/device-name)" 2>/dev/null || true
+fi
+
+# Hostname default for the live desktop environment.
+[ -f /etc/hostname ] || printf 'otci-desktop\n' > /etc/hostname

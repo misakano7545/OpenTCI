@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+name="OpenTCI guest agent"
+description="Desktop side guest agent"
+
+command="/usr/local/bin/otci-guesttool"
+command_args="serve"
+command_background="yes"
+pidfile="/run/otci-guesttool.pid"
+output_log="/var/log/otci-guesttool.log"
+error_log="/var/log/otci-guesttool.log"
+
+export OTCI_GT_DATA_DIR="/var/lib/otci-guesttool"
+export OTCI_GT_DISK_DIR="/mnt/disk"
+export OTCI_GT_CONFIG_DIR="/mnt/disk/config"
+export OTCI_GT_COW_DIR="/cow"
+export OTCI_GT_HTTP_ADDR="127.0.0.1:39601"
+export OTCI_GT_SIGNAL_ADDR="0.0.0.0:12377"
+export OTCI_GT_ABILITY_ADDR="127.0.0.1:39602"
+
+depend() {
+    need net
+}

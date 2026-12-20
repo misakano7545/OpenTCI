@@ -1,0 +1,26 @@
+#!/bin/sh
+# First-boot preparation for the OpenTCI server system.
+set -eu
+
+mkdir -p /data/imgservice /data/console /data/upgrader /data/upgrade/incoming \
+         /data/storage /data/share /data/logs /data/upgrader-auth
+chmod 0700 /data/upgrader-auth
+
+if [ ! -s /data/upgrader-auth/client-token ]; then
+    umask 077
+    token="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    printf '%s' "$token" > /data/upgrader-auth/client-token
+    chmod 0600 /data/upgrader-auth/client-token
+fi
+
+# UEFI variable access for server-side tooling when running on bare metal.
+mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+
+# Forwarding helps virtual machines reach external networks through the host.
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+
+# Hostname from a saved configuration when present.
+if [ -s /etc/otci/hostname ]; then
+    cat /etc/otci/hostname > /etc/hostname
+    hostname "$(cat /etc/otci/hostname)" 2>/dev/null || true
+fi

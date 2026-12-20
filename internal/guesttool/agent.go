@@ -1,0 +1,717 @@
+// Package guesttool implements the OpenTCI guest agent and its local ability service.
+package guesttool
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/misakano7545/OpenTCI/internal/common"
+)
+
+// Config holds guest agent settings.
+type Config struct {
+	DataDir            string
+	DiskDir            string
+	ConfigDir          string
+	CowDir             string
+	HTTPAddr           string
+	SignalAddr         string
+	AbilityAddr        string
+	ConsoleURL         string
+	SignKey            string
+	AllowSystemActions bool
+	Hostname           string
+	Version            string
+}
+
+// DefaultConfig builds Config from the environment.
+func DefaultConfig() Config {
+	host, _ := os.Hostname()
+	return Config{
+		DataDir:            common.Env("OTCI_GT_DATA_DIR", "/var/lib/otci-guesttool"),
+		DiskDir:            common.Env("OTCI_GT_DISK_DIR", "/mnt/disk"),
+		ConfigDir:          common.Env("OTCI_GT_CONFIG_DIR", "/mnt/disk/config"),
+		CowDir:             common.Env("OTCI_GT_COW_DIR", "/cow"),
+		HTTPAddr:           common.Env("OTCI_GT_HTTP_ADDR", "127.0.0.1:39601"),
+		SignalAddr:         common.Env("OTCI_GT_SIGNAL_ADDR", "0.0.0.0:12377"),
+		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
+		ConsoleURL:         strings.TrimRight(os.Getenv("OTCI_GT_CONSOLE_URL"), "/"),
+		SignKey:            common.Env("OTCI_GT_SIGN_KEY", "opentci-console"),
+		AllowSystemActions: os.Getenv("OTCI_GT_ALLOW_SYSTEM_ACTIONS") == "1",
+		Hostname:           host,
+		Version:            common.Env("OTCI_GT_VERSION", common.Version),
+	}
+}
+
+// Agent is the guest-side daemon.
+type Agent struct {
+	cfg        Config
+	db         *sql.DB
+	httpServer *http.Server
+	signalSrv  *http.Server
+	abilitySrv *http.Server
+	mu         sync.Mutex
+	efiCache   map[string]string
+	startedAt  time.Time
+}
+
+// New creates an Agent and initializes its data directories.
+func New(cfg Config) (*Agent, error) {
+	for _, d := range []string{cfg.DataDir, filepath.Join(cfg.DataDir, "state"), cfg.DiskDir, cfg.ConfigDir, cfg.CowDir, "/run/otci"} {
+		_ = os.MkdirAll(d, 0o755)
+	}
+	db, err := common.OpenSQLite(filepath.Join(cfg.DataDir, "software_activity.db"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS software(name TEXT, version TEXT, path TEXT, PRIMARY KEY(name,version));
+		CREATE TABLE IF NOT EXISTS boot(id INTEGER PRIMARY KEY AUTOINCREMENT, boot_at TEXT, reason TEXT);
+		CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY AUTOINCREMENT, software TEXT, version TEXT, boot_id INTEGER, start_at TEXT, end_at TEXT, duration_ms INTEGER);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	a := &Agent{cfg: cfg, db: db, startedAt: time.Now(), efiCache: map[string]string{}}
+	a.loadEfiCache()
+	a.scanSoftware()
+	return a, nil
+}
+
+// Close releases resources.
+func (a *Agent) Close() error { return a.db.Close() }
+
+// Config returns the effective config.
+func (a *Agent) Config() Config { return a.cfg }
+
+func (a *Agent) statePath(name string) string { return filepath.Join(a.cfg.DataDir, "state", name) }
+
+func (a *Agent) readState(name string, out any) bool {
+	b, err := os.ReadFile(a.statePath(name))
+	if err != nil {
+		return false
+	}
+	return json.Unmarshal(b, out) == nil
+}
+
+func (a *Agent) writeState(name string, v any) error {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	return common.AtomicWriteFile(a.statePath(name), b, 0o644)
+}
+
+// ---------- EFI variables ----------
+
+var defaultEFIVars = map[string]string{
+	"BootGuestOSStatus":            "0",
+	"BootGuestOS":                  "2",
+	"RestoreGuestOS":               "2",
+	"RestoreGuestData":             "0",
+	"AutoRepairGuestOS":            "0",
+	"BootGuestOSNotRstWhileReboot": "2",
+	"BootHostForce":                "2",
+	"BootHostForceOnce":            "2",
+	"CtrlF5Status":                 "2",
+	"BootGuestOSCount":             "0",
+	"ActiveFlag":                   "0",
+}
+
+func (a *Agent) efiVars() map[string]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[string]string{}
+	for k, v := range defaultEFIVars {
+		out[k] = v
+	}
+	for k, v := range a.efiCache {
+		out[k] = v
+	}
+	return out
+}
+
+func (a *Agent) loadEfiCache() {
+	var m map[string]string
+	if a.readState("efivars.json", &m) && m != nil {
+		a.efiCache = m
+	}
+}
+
+func (a *Agent) setEfiVar(name, value string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.efiCache[name] = value
+	return common.AtomicWriteFile(a.statePath("efivars.json"), mustJSON(a.efiCache), 0o644)
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	return b
+}
+
+// ---------- device info ----------
+
+func (a *Agent) deviceInfo() map[string]any {
+	ips := common.LocalIPs()
+	ip := ""
+	if len(ips) > 0 {
+		ip = ips[0]
+	}
+	macs := common.LocalMACs()
+	mac := ""
+	if len(macs) > 0 {
+		mac = macs[0]
+	}
+	hn := a.cfg.Hostname
+	if v := a.readNameFile(); v != "" {
+		hn = v
+	}
+	return map[string]any{
+		"deviceId": mac, "mac": mac, "ip": ip, "name": hn, "hostname": hn,
+		"sn": readTrim("/sys/class/dmi/id/product_serial"), "model": readTrim("/sys/class/dmi/id/product_name"),
+		"boardModel": readTrim("/sys/class/dmi/id/board_name"), "cpuModel": cpuModel(),
+		"memorySize": memoryBytes(), "diskSize": diskTotal(a.cfg.DiskDir), "version": a.cfg.Version,
+		"gtVersion": a.cfg.Version, "desktoptype": "opentci", "iptype": "lan", "os": "linux",
+		"macs": macs, "ips": ips, "uptimeSeconds": int64(time.Since(a.startedAt).Seconds()),
+	}
+}
+
+func readTrim(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimRight(string(b), "\x00"))
+}
+
+func (a *Agent) readNameFile() string {
+	b, err := os.ReadFile(a.statePath("hostname"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func cpuModel() string {
+	b, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(strings.ToLower(line), "model name") || strings.HasPrefix(line, "Hardware") {
+			if i := strings.Index(line, ":"); i >= 0 {
+				return strings.TrimSpace(line[i+1:])
+			}
+		}
+	}
+	return ""
+}
+
+func memoryBytes() int64 {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "MemTotal:") {
+			var kb int64
+			fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(line, "MemTotal:")), "%d", &kb)
+			return kb * 1024
+		}
+	}
+	return 0
+}
+
+// ---------- HTTP handlers ----------
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// Dispatch runs a method.* call. It returns a result map or an error.
+func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, error) {
+	if method == "" {
+		return nil, errors.New("method required")
+	}
+	if params == nil {
+		params = map[string]any{}
+	}
+	info := a.deviceInfo()
+	switch method {
+	case "method.baseInfo", "method.device.baseInfo", "baseInfo":
+		return info, nil
+	case "method.diskSpace", "diskSpace":
+		return map[string]any{"path": a.cfg.DiskDir, "total": diskTotal(a.cfg.DiskDir), "free": diskFree(a.cfg.DiskDir)}, nil
+	case "method.device.hardware.info":
+		return map[string]any{"cpuModel": cpuModel(), "memorySize": memoryBytes(), "disks": []any{map[string]any{"mount": a.cfg.DiskDir, "total": diskTotal(a.cfg.DiskDir), "free": diskFree(a.cfg.DiskDir)}}, "hostname": info["hostname"]}, nil
+	case "method.device.property.get", "method.device.policy.get":
+		return map[string]any{"device": info, "policy": a.readPolicy()}, nil
+	case "method.device.policy.config":
+		_ = a.writeState("policy.json", params)
+		return map[string]any{"success": true, "policy": params}, nil
+	case "method.device.reboot":
+		return a.systemAction("reboot", "reboot")
+	case "method.device.shutdown":
+		return a.systemAction("shutdown", "poweroff")
+	case "method.device.reboot.withHttpService", "method.device.reboot.withHttpService.and.shutdown":
+		return a.systemAction(method, "reboot")
+	case "method.device.restore":
+		return a.doRestore(params)
+	case "method.device.restore.defaultSetting":
+		_ = a.writeState("default-setting.json", map[string]any{"appliedAt": common.Now(), "params": params})
+		_ = a.setEfiVar("BootHostForceOnce", "1")
+		return map[string]any{"success": true, "accepted": true, "defaultSetting": true}, nil
+	case "method.device.rename":
+		name := common.FirstNonEmpty(common.Str(params, "name"), common.Str(params, "hostname"), common.Str(params, "deviceName"))
+		if name == "" {
+			return nil, errors.New("name required")
+		}
+		_ = common.AtomicWriteFile(a.statePath("hostname"), []byte(name), 0o644)
+		if a.cfg.AllowSystemActions {
+			_ = os.WriteFile("/etc/hostname", []byte(name+"\n"), 0o644)
+		}
+		return map[string]any{"success": true, "hostname": name}, nil
+	case "method.device.synctime":
+		now := time.Now()
+		return map[string]any{"timestamp": now.Unix(), "time": now.Format(time.RFC3339)}, nil
+	case "method.device.set.restore.mode":
+		_ = a.writeState("restore-mode.json", params)
+		return map[string]any{"success": true, "mode": params}, nil
+	case "method.device.clear.tci.recyclebin":
+		cleared := 0
+		for _, p := range []string{filepath.Join(a.cfg.DiskDir, "recycle"), filepath.Join(a.cfg.DiskDir, ".recycle")} {
+			if entries, err := os.ReadDir(p); err == nil {
+				cleared += len(entries)
+				_ = os.RemoveAll(p)
+			}
+		}
+		return map[string]any{"success": true, "cleared": cleared}, nil
+	case "method.device.switch.image", "method.device.switch.image.auth":
+		return a.switchImage(params)
+	case "method.device.set.hide.drive", "method.device.set.screen.resolution", "method.device.set.screen.sign",
+		"method.device.status.monitor", "method.device.openUrl", "method.device.handup",
+		"method.device.save.admin.pwd", "method.device.save.device.code", "method.feature.lockDevice",
+		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current":
+		_ = a.writeState("last-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true, "simulated": !a.cfg.AllowSystemActions}, nil
+	case "method.image.get.imageList":
+		return map[string]any{"images": a.listImages()}, nil
+	case "method.image.downloadImage":
+		return a.downloadImage(params)
+	case "method.image.defrag", "method.image.delete.image.diff", "method.image.ignore":
+		_ = a.writeState("last-image-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true}, nil
+	case "method.image.RestoreImageWhiteList":
+		_ = a.writeState("restore-image-whitelist.json", params)
+		return map[string]any{"success": true, "whitelist": params}, nil
+	case "method.filetransfer.pushFile.install", "method.filetransfer.pushFile.feedback", "method.filetransfer.pushFile.break", "method.software.install", "method.install.software":
+		_ = a.writeState("filetransfer.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true, "taskId": common.RandomID(8)}, nil
+	case "method.deviceCode.start", "method.deviceCode.edit", "method.deviceCode.save", "method.deviceCode.finish", "method.deviceCode.clear", "method.deviceCode.prepare":
+		_ = a.writeState("device-code.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true, "code": common.Str(params, "code")}, nil
+	case "method.common.onWebReady", "method.common.toast.push", "method.common.uninstallguesttool",
+		"method.bindInfo.get", "method.command.istci", "method.common.softversion", "method.device.status.monitor.report":
+		return map[string]any{"success": true, "isTci": true, "version": a.cfg.Version, "bindInfo": map[string]any{}}, nil
+	}
+	if strings.HasPrefix(method, "method.") {
+		// Compatibility fallback: record the call so the console can observe delivery.
+		_ = a.writeState("last-method.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true, "method": method}, nil
+	}
+	return nil, fmt.Errorf("unknown method: %s", method)
+}
+
+func (a *Agent) readPolicy() any {
+	var m any
+	if a.readState("policy.json", &m) {
+		return m
+	}
+	return map[string]any{}
+}
+
+func (a *Agent) systemAction(name, command string) (map[string]any, error) {
+	_ = a.writeState("last-system-action.json", map[string]any{"action": name, "at": common.Now(), "executed": a.cfg.AllowSystemActions})
+	if !a.cfg.AllowSystemActions {
+		return map[string]any{"success": true, "accepted": true, "executed": false, "dryRun": true}, nil
+	}
+	if err := runCommand(command); err != nil {
+		return nil, err
+	}
+	return map[string]any{"success": true, "executed": true}, nil
+}
+
+func (a *Agent) doRestore(params map[string]any) (map[string]any, error) {
+	_ = os.MkdirAll(a.cfg.CowDir, 0o755)
+	if err := os.WriteFile(filepath.Join(a.cfg.CowDir, ".tci_pending_reset"), []byte(common.Now()), 0o644); err != nil {
+		return nil, err
+	}
+	_ = a.setEfiVar("BootHostForceOnce", "1")
+	_ = a.writeState("restore-request.json", map[string]any{"params": params, "at": common.Now()})
+	return map[string]any{"success": true, "accepted": true, "pendingReset": true}, nil
+}
+
+func (a *Agent) switchImage(params map[string]any) (map[string]any, error) {
+	sel := map[string]any{
+		"versionId":      common.FirstNonEmpty(common.Str(params, "versionId"), common.Str(params, "imageId"), common.Str(params, "markId")),
+		"imageAliasName": common.FirstNonEmpty(common.Str(params, "imageAliasName"), common.Str(params, "name")),
+		"markId":         common.Str(params, "markId"), "userId": common.Str(params, "userId"), "userName": common.Str(params, "userName"),
+		"serverPrefix": common.FirstNonEmpty(common.Str(params, "imageServerPrefix"), common.Str(params, "serverPrefix")),
+		"switchedAt":   common.Now(),
+	}
+	if err := a.writeState("current-image.json", sel); err != nil {
+		return nil, err
+	}
+	return map[string]any{"success": true, "accepted": true, "image": sel}, nil
+}
+
+func (a *Agent) downloadImage(params map[string]any) (map[string]any, error) {
+	id := common.RandomID(8)
+	_ = a.writeState("download-"+id+".json", map[string]any{"params": params, "at": common.Now(), "status": "queued"})
+	return map[string]any{"success": true, "accepted": true, "taskId": id, "transferId": id}, nil
+}
+
+func (a *Agent) listImages() []map[string]any {
+	out := []map[string]any{}
+	entries, err := os.ReadDir(a.cfg.DiskDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if strings.HasSuffix(n, ".qcow2") || strings.HasSuffix(n, ".qcow2.yaml") || strings.HasSuffix(n, ".dataqcow2") {
+			info, _ := e.Info()
+			size := int64(0)
+			if info != nil {
+				size = info.Size()
+			}
+			out = append(out, map[string]any{"name": n, "file": filepath.Join(a.cfg.DiskDir, n), "size": size})
+		}
+	}
+	return out
+}
+
+// ---------- HTTP API ----------
+
+var upgrader = websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+
+func (a *Agent) localMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		common.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": a.cfg.Version})
+	})
+	mux.HandleFunc("/api/v1/device", func(w http.ResponseWriter, r *http.Request) {
+		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": a.deviceInfo()})
+	})
+	mux.HandleFunc("/api/v1/disk", func(w http.ResponseWriter, r *http.Request) {
+		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"path": a.cfg.DiskDir, "total": diskTotal(a.cfg.DiskDir), "free": diskFree(a.cfg.DiskDir), "images": a.listImages()}})
+	})
+	mux.HandleFunc("/api/v1/platform", func(w http.ResponseWriter, r *http.Request) {
+		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"platform": "opentci", "version": a.cfg.Version, "efivars": a.efiVars()}})
+	})
+	mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		var req struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			common.WriteJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "invalid json"})
+			return
+		}
+		res, err := a.Dispatch(req.Method, req.Params)
+		if err != nil {
+			common.WriteJSON(w, http.StatusBadRequest, map[string]any{"code": 404, "message": err.Error()})
+			return
+		}
+		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": res})
+	})
+	return mux
+}
+
+// signalHandler handles the console -> device WebSocket channel.
+func (a *Agent) signalHandler(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Time{})
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var req struct {
+			ID        any            `json:"id"`
+			Method    string         `json:"method"`
+			Params    map[string]any `json:"params"`
+			Timestamp int64          `json:"timestamp"`
+			Sign      string         `json:"sign"`
+		}
+		if err := json.Unmarshal(data, &req); err != nil {
+			_ = conn.WriteJSON(map[string]any{"code": 400, "message": "invalid json"})
+			continue
+		}
+		if req.Method == "" {
+			_ = conn.WriteJSON(map[string]any{"code": 400, "message": "method required"})
+			continue
+		}
+		res, derr := a.Dispatch(req.Method, req.Params)
+		if derr != nil {
+			_ = conn.WriteJSON(map[string]any{"id": req.ID, "method": req.Method, "code": 404, "message": derr.Error()})
+			continue
+		}
+		_ = conn.WriteJSON(map[string]any{"id": req.ID, "method": req.Method, "code": 0, "message": "ok", "result": res, "data": res})
+	}
+}
+
+func (a *Agent) abilityMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/software_activity/api/v3/ping", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("pong"))
+	})
+	mux.HandleFunc("/software_activity/api/v3/software/info", a.hSoftwareInfo)
+	mux.HandleFunc("/software_activity/api/v3/icon/get_by_software", a.hSoftwareIcon)
+	mux.HandleFunc("/software_activity/api/v3/activity/fetch/boot_software", a.hBootSoftware)
+	mux.HandleFunc("/software_activity/api/v3/boot/fetch", a.hBootFetch)
+	mux.HandleFunc("/software_activity/api/v2/activity", a.hActivity)
+	mux.HandleFunc("/software_activity/api/v3/activity", a.hActivity)
+	return mux
+}
+
+func (a *Agent) hSoftwareInfo(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("software")
+	if name == "" {
+		name = r.URL.Query().Get("softwareName")
+	}
+	version := r.URL.Query().Get("version")
+	q := `SELECT name,version,COALESCE(path,'') FROM software WHERE (?='' OR name=?)`
+	args := []any{name, name}
+	if version != "" {
+		q += ` AND version=?`
+		args = append(args, version)
+	}
+	rows, err := a.db.Query(q, args...)
+	if err != nil {
+		common.WriteJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "message": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var n, v, p string
+		if rows.Scan(&n, &v, &p) == nil {
+			items = append(items, map[string]any{"software": n, "softwareName": n, "version": v, "path": p})
+		}
+	}
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": items})
+}
+
+func (a *Agent) hSoftwareIcon(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("software")
+	if name == "" {
+		name = r.URL.Query().Get("softwareName")
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="12" fill="#4f8cff"/><text x="32" y="40" font-size="24" text-anchor="middle" fill="white">` + svgEscape(firstRune(name)) + `</text></svg>`
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"software": name, "icon": "data:image/svg+xml;base64," + base64Encode([]byte(svg))}})
+}
+
+func firstRune(s string) string {
+	for _, r := range s {
+		return string(r)
+	}
+	return "?"
+}
+
+func svgEscape(s string) string {
+	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
+	return r.Replace(s)
+}
+
+func (a *Agent) hBootSoftware(w http.ResponseWriter, r *http.Request) {
+	rows := a.querySoftware()
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"bootId": a.currentBootID(), "software": rows}})
+}
+
+func (a *Agent) querySoftware() []map[string]any {
+	rows, err := a.db.Query(`SELECT name,version,COALESCE(path,'') FROM software ORDER BY name LIMIT 2000`)
+	if err != nil {
+		return []map[string]any{}
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var n, v, p string
+		if rows.Scan(&n, &v, &p) == nil {
+			out = append(out, map[string]any{"software": n, "softwareName": n, "version": v, "path": p})
+		}
+	}
+	return out
+}
+
+func (a *Agent) currentBootID() int64 {
+	var id int64
+	if err := a.db.QueryRow(`SELECT COALESCE(max(id),0) FROM boot`).Scan(&id); err != nil {
+		return 0
+	}
+	return id
+}
+
+func (a *Agent) hBootFetch(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(`SELECT id,boot_at,COALESCE(reason,'') FROM boot ORDER BY id DESC LIMIT 50`)
+	items := []map[string]any{}
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var at, reason string
+			if rows.Scan(&id, &at, &reason) == nil {
+				items = append(items, map[string]any{"bootId": id, "bootAt": at, "reason": reason})
+			}
+		}
+	}
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": items})
+}
+
+func (a *Agent) hActivity(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(`SELECT COALESCE(software,''),COALESCE(version,''),COALESCE(boot_id,0),COALESCE(start_at,''),COALESCE(end_at,''),COALESCE(duration_ms,0) FROM activity ORDER BY id DESC LIMIT 500`)
+	items := []map[string]any{}
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var sw, ver, start, end string
+			var boot, dur int64
+			if rows.Scan(&sw, &ver, &boot, &start, &end, &dur) == nil {
+				items = append(items, map[string]any{"software": sw, "version": ver, "bootId": boot, "startAt": start, "endAt": end, "duration": dur})
+			}
+		}
+	}
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"items": items, "software": items, "total": len(items)}})
+}
+
+// ---------- servers ----------
+
+// Start runs the local API, signal WebSocket and ability servers.
+func (a *Agent) Start(ctx context.Context) error {
+	// Record a boot row and set up initial software list.
+	_, _ = a.db.Exec(`INSERT INTO boot(boot_at, reason) VALUES (?,?)`, common.Now(), "start")
+	a.registerWithConsole()
+	go a.heartbeat(ctx)
+
+	httpLn, err := net.Listen("tcp", a.cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("local api listen: %w", err)
+	}
+	sigLn, err := net.Listen("tcp", a.cfg.SignalAddr)
+	if err != nil {
+		httpLn.Close()
+		return fmt.Errorf("signal listen: %w", err)
+	}
+	abilityLn, err := net.Listen("tcp", a.cfg.AbilityAddr)
+	if err != nil {
+		httpLn.Close()
+		sigLn.Close()
+		return fmt.Errorf("ability listen: %w", err)
+	}
+	sigMux := http.NewServeMux()
+	sigMux.HandleFunc("/signal", a.signalHandler)
+	a.httpServer = &http.Server{Handler: a.localMux()}
+	a.signalSrv = &http.Server{Handler: sigMux}
+	a.abilitySrv = &http.Server{Handler: a.abilityMux()}
+	_ = os.WriteFile("/run/otci/ability.port", []byte(strings.TrimPrefix(a.cfg.AbilityAddr, "127.0.0.1:")), 0o644)
+	// Publish a small discovery file for local UI clients.
+	_ = common.AtomicWriteFile(filepath.Join(a.cfg.DataDir, "ability.json"), mustJSON(map[string]any{"addr": a.cfg.AbilityAddr, "http": a.cfg.HTTPAddr, "signal": a.cfg.SignalAddr}), 0o644)
+
+	errCh := make(chan error, 3)
+	go func() {
+		if err := a.httpServer.Serve(httpLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	go func() {
+		if err := a.signalSrv.Serve(sigLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	go func() {
+		if err := a.abilitySrv.Serve(abilityLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	log.Printf("OpenTCI guest agent %s: http=%s signal=%s ability=%s data=%s", a.cfg.Version, a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.AbilityAddr, a.cfg.DataDir)
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = a.httpServer.Shutdown(shutdownCtx)
+		_ = a.signalSrv.Shutdown(shutdownCtx)
+		_ = a.abilitySrv.Shutdown(shutdownCtx)
+		return nil
+	case err := <-errCh:
+		return err
+	}
+}
+
+func (a *Agent) heartbeat(ctx context.Context) {
+	if a.cfg.ConsoleURL == "" {
+		return
+	}
+	t := time.NewTicker(60 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.registerWithConsole()
+		}
+	}
+}
+
+func (a *Agent) registerWithConsole() {
+	if a.cfg.ConsoleURL == "" {
+		return
+	}
+	info := a.deviceInfo()
+	b, _ := json.Marshal(info)
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Post(a.cfg.ConsoleURL+"/device/register", "application/json", strings.NewReader(string(b)))
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
+// ---------- CLI helpers ----------
+
+// RunRestore performs the reset flag operations used by the CLI.
+func (a *Agent) RunRestore() (map[string]any, error) {
+	return a.doRestore(map[string]any{"source": "cli"})
+}
+
+// RunSwitchImage persists an image selection.
+func (a *Agent) RunSwitchImage(versionID, alias string) (map[string]any, error) {
+	return a.switchImage(map[string]any{"versionId": versionID, "imageAliasName": alias})
+}
+
+// RunReset writes the pending-reset flag.
+func (a *Agent) RunReset() error {
+	_ = os.MkdirAll(a.cfg.CowDir, 0o755)
+	return os.WriteFile(filepath.Join(a.cfg.CowDir, ".tci_pending_reset"), []byte(common.Now()), 0o644)
+}
+
+var _ = sql.ErrNoRows

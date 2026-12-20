@@ -1,0 +1,80 @@
+name: Build Console
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/otci-console/**'
+      - 'internal/console/**'
+      - 'internal/common/**'
+      - 'internal/routes/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/build-console.yml'
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'cmd/otci-console/**'
+      - 'internal/console/**'
+      - 'internal/common/**'
+      - 'internal/routes/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run console tests
+        run: go test ./internal/console/... -count=1
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build console
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          out="dist/console/${{ matrix.goos }}-${{ matrix.goarch }}"
+          mkdir -p "$out"
+          bin="otci-console"
+          [ "$GOOS" = "windows" ] && bin="otci-console.exe"
+          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/otci-console
+          cp README.md "$out/README.md" 2>/dev/null || true
+          if [ "$GOOS" = "windows" ]; then
+            (cd "$out" && zip -r "../otci-console-${GOOS}-${GOARCH}.zip" .)
+            echo "artifact=dist/console/otci-console-${GOOS}-${GOARCH}.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -C "$out" -czf "dist/console/otci-console-${GOOS}-${GOARCH}.tar.gz" .
+            echo "artifact=dist/console/otci-console-${GOOS}-${GOARCH}.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otci-console-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/console/otci-console-${{ matrix.goos }}-${{ matrix.goarch }}.*
+          if-no-files-found: error

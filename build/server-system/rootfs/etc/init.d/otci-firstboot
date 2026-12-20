@@ -1,0 +1,9 @@
+#!/sbin/openrc-run
+description="Prepare OpenTCI server data directories and shared token"
+
+command="/usr/lib/otci/server-firstboot.sh"
+
+depend() {
+    need localmount
+    before otci-imgservice otci-upgrader otci-console
+}

@@ -1,0 +1,9 @@
+#!/sbin/openrc-run
+description="Resolve OpenTCI boot mode from kernel cmdline and EFI flags"
+
+command="/usr/lib/otci/boot-prepare.sh"
+
+depend() {
+    need localmount
+    before otci-guesttool
+}

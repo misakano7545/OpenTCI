@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+name="OpenTCI image service"
+description="Image repository and virtual machine management service"
+
+command="/usr/local/bin/otci-imgservice"
+command_background="yes"
+pidfile="/run/otci-imgservice.pid"
+output_log="/var/log/otci-imgservice.log"
+error_log="/var/log/otci-imgservice.log"
+
+export OTCI_IMG_DATA_DIR="/data/imgservice"
+export OTCI_IMG_LISTEN="0.0.0.0:60088"
+export OTCI_IMG_STORAGE_DIR="/data/storage"
+export OTCI_QEMU_BIN="/usr/bin/qemu-system-x86_64"
+export OTCI_VNC_HOST="127.0.0.1:5901"
+
+depend() {
+    need net
+    after otci-firstboot
+}

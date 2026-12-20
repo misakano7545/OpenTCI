@@ -1,0 +1,75 @@
+name: Build Server System
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/otci-console/**'
+      - 'cmd/otci-imgservice/**'
+      - 'cmd/otci-upgrader/**'
+      - 'cmd/otci-network/**'
+      - 'internal/**'
+      - 'build/alpine/**'
+      - 'build/server-system/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/build-server-system.yml'
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'build/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-server-system:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test Go packages
+        run: go test ./internal/... -count=1
+      - name: Build Linux amd64 server binaries
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          mkdir -p dist/linux-amd64
+          for cmd in otci-console otci-imgservice otci-upgrader otci-network; do
+            go build -trimpath -ldflags "-s -w" -o "dist/linux-amd64/$cmd" "./cmd/$cmd"
+          done
+          ls -l dist/linux-amd64
+      - name: Resolve image version
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          case "$ver" in
+            [0-9]*) ;;
+            *) ver=2.6.1 ;;
+          esac
+          echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
+      - name: Build Alpine-based server system ISO
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged \
+            -v "$PWD:/work" -w /work \
+            -e OTCI_VERSION \
+            -e BIN_DIR=/work/dist/linux-amd64 \
+            -e OUT_DIR=/work/dist/server \
+            alpine:3.22 /bin/sh -c "apk add --no-cache bash && bash build/server-system/build.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opentci-server-system
+          path: dist/server/*
+          if-no-files-found: error

@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+name="OpenTCI upgrader"
+description="Server package upgrade and rollback service"
+
+command="/usr/local/bin/otci-upgrader"
+command_background="yes"
+pidfile="/run/otci-upgrader.pid"
+output_log="/var/log/otci-upgrader.log"
+error_log="/var/log/otci-upgrader.log"
+
+export OTCI_UPG_DATA_DIR="/data/upgrader"
+export OTCI_UPG_INCOMING_DIR="/data/upgrade/incoming"
+export OTCI_UPG_CLIENT_TOKEN_FILE="/data/upgrader-auth/client-token"
+export OTCI_UPG_LISTEN="0.0.0.0:60180"
+export OTCI_UPG_TLS_CERT="/data/upgrader/tls/server.crt"
+export OTCI_UPG_TLS_KEY="/data/upgrader/tls/server.key"
+export OTCI_UPG_BUILD_ENV="prod"
+
+depend() {
+    need net
+    after otci-firstboot
+}

@@ -1,0 +1,89 @@
+#!/bin/bash
+# Build the OpenTCI desktop system (Alpine Linux based) rootfs tarball and bootable ISO.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$REPO_ROOT"
+. build/alpine/common.sh
+
+BIN_DIR="${BIN_DIR:-$REPO_ROOT/dist/linux-amd64}"
+OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist/desktop}"
+WORK_DIR="${WORK_DIR:-$REPO_ROOT/build/.out/desktop}"
+VERSION="${OTCI_VERSION:-2.6.1}"
+
+ensure_build_tools
+mini="$(fetch_minirootfs)"
+alpine_ver="$(alpine_version_from_file "$mini")"
+log "Alpine version: $alpine_ver ($mini)"
+
+rootfs="$WORK_DIR/rootfs"
+prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
+
+rootfs_apk_add "$rootfs" \
+    alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
+    qemu-system-x86_64 qemu-img e2fsprogs dosfstools parted ntfs-3g shadow \
+    xorg-server xinit x11vnc openbox xterm \
+    "nbd?" "ovmf?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
+cleanup_rootfs_mounts "$rootfs"
+
+install_binaries "$rootfs" "$BIN_DIR" otci-guesttool
+
+cp -a build/desktop-system/rootfs/. "$rootfs/"
+chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true
+
+echo "otci-desktop" > "$rootfs/etc/hostname"
+cat > "$rootfs/etc/motd" <<EOF
+OpenTCI Desktop System $VERSION (Alpine Linux $alpine_ver)
+Guest agent: http://127.0.0.1:39601  Signal: ws://0.0.0.0:12377/signal  Ability: http://127.0.0.1:39602
+EOF
+cat > "$rootfs/etc/os-release" <<EOF
+NAME="OpenTCI Desktop"
+ID=opentci-desktop
+ID_LIKE=alpine
+VERSION_ID="$VERSION"
+PRETTY_NAME="OpenTCI Desktop System $VERSION"
+HOME_URL="https://github.com/misakano7545/OpenTCI"
+EOF
+if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; then
+    printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
+fi
+for svc in devfs dmesg hwdrivers mdev; do
+    if [ -f "$rootfs/etc/init.d/$svc" ]; then
+        mkdir -p "$rootfs/etc/runlevels/sysinit"
+        ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/sysinit/$svc"
+    fi
+done
+for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom; do
+    if [ -f "$rootfs/etc/init.d/$svc" ]; then
+        mkdir -p "$rootfs/etc/runlevels/boot"
+        ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/boot/$svc"
+    fi
+done
+for svc in otci-bootmode otci-guesttool; do
+    enable_service "$rootfs" "$svc" default
+done
+
+mkdir -p "$rootfs/etc/network"
+cat > "$rootfs/etc/network/interfaces" <<'EOF'
+auto lo
+iface lo inet loopback
+
+auto eth0
+iface eth0 inet dhcp
+EOF
+
+pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-desktop-rootfs-$VERSION-x86_64.tar.gz"
+
+kernel="$(find "$rootfs/boot" -maxdepth 1 -name 'vmlinuz*' | head -1)"
+[ -n "$kernel" ] || die "kernel not found in rootfs/boot"
+iso_dir="$WORK_DIR/iso"
+rm -rf "$iso_dir"
+mkdir -p "$iso_dir/boot"
+cp "$kernel" "$iso_dir/boot/vmlinuz"
+pack_initramfs "$rootfs" "$iso_dir/boot/initrd.gz"
+# bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
+# bootenv=2/3/7 for update / install / restore flows.
+cmdline="rdinit=/sbin/init bootenv=1 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
+build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "OpenTCI Desktop System $VERSION" "$cmdline"
+echo "$VERSION" > "$OUT_DIR/VERSION"
+log "desktop system artifacts written to $OUT_DIR"

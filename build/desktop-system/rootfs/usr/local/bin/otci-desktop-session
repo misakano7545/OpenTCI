@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start the lightweight X11 desktop session used by the OpenTCI desktop image.
+set -eu
+export DISPLAY="${DISPLAY:-:0}"
+exec startx /usr/bin/openbox-session

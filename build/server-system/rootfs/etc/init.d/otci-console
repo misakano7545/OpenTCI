@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+name="OpenTCI console"
+description="Cloud desktop management console (hosted mode)"
+
+command="/usr/local/bin/otci-console"
+command_background="yes"
+pidfile="/run/otci-console.pid"
+output_log="/var/log/otci-console.log"
+error_log="/var/log/otci-console.log"
+
+export OTCI_DATA_DIR="/data/console"
+export OTCI_HOST="0.0.0.0"
+export OTCI_PORT="33633"
+export OTCI_HOSTED_MODE="1"
+export OTCI_IMAGE_SERVICE_URL="http://127.0.0.1:60088"
+export OTCI_UPGRADER_URL="https://127.0.0.1:60180"
+export OTCI_UPGRADER_TOKEN_FILE="/data/upgrader-auth/client-token"
+export OTCI_LOG_DIR="/data/logs/console"
+
+depend() {
+    need net
+    after otci-firstboot otci-imgservice otci-upgrader
+}

@@ -1,0 +1,15 @@
+# build outputs
+/dist/
+/build/.out/
+/.cache/
+
+# go
+*.exe
+*.test
+*.out
+
+# local state
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

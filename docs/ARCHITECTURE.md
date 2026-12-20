@@ -1,0 +1,77 @@
+# OpenTCI 架构说明
+
+## 1. 组件与端口
+
+```
+                        ┌──────────── 浏览器 / Web UI ────────────┐
+                        │        http://<console>:33633          │
+                        └───────────────────┬────────────────────┘
+                                            │ HTTP / SSE
+┌────────────────────────── 服务器系统（Alpine Linux） ──────────────────────────┐
+│ OpenRC: otci-firstboot → otci-imgservice → otci-upgrader → otci-console      │
+│  ├ otci-console    :33633  （hosted 模式调用镜像服务/升级服务）               │
+│  ├ otci-imgservice :60088  （镜像/版本/镜像组/VM/VNC/文件，SQLite + 本地存储） │
+│  ├ otci-upgrader   :60180  （TLS，包上传/升级任务/事件/回滚）                 │
+│  └ qemu-system-x86_64       （可选，镜像管理会话与 VM 运行）                  │
+└──────────────────────────────────────────────────────────────────────────────┘
+        ▲ 60088（镜像 API / VNC）              ▲ 60180（升级 API，token 鉴权）
+        │                                      │
+┌───────┴────────────── 控制台独立部署 / 服务器上的控制台 ─────────────────────┐
+│ otci-console + 本地镜像仓库（<dataDir>/images）、上传、任务、策略、Web UI     │
+└──────────────────────────────────┬───────────────────────────────────────────┘
+                                   │ 指令：WebSocket /signal（签名可选校验）
+┌──────────────────────────────────┴──────────── 云桌面系统（Alpine Linux） ────┐
+│ OpenRC: otci-bootmode → otci-guesttool                                        │
+│  ├ otci-guesttool  :12377 信令 WS、:39601 本地 API、:39602 Ability            │
+│  ├ QEMU / Xorg / openbox / x11vnc / 文件系统工具                              │
+│  └ 数据目录：/mnt/disk、/mnt/disk/config、/cow、/var/lib/otci-guesttool       │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+## 2. 控制台 `otci-console`
+
+- 路由：199 条，按分组覆盖登录/激活、系统信息、座位编号、配置、自定义脚本、看板、设备发现与指令、计划策略、资产、分组目录/分组树、镜像仓库与任务、同传状态、PXE/DHCP、FRP/云端 SSE、websockify/VNC、网盘、用户/角色/偏好、水印、审计、开放接口、拓扑、日志导出、上传下载。
+- 存储：SQLite（`<dataDir>/local.db`），初始化时创建 30 张业务表（`internal/console/schema.sql`）；会话保存在内存，初始管理员 `admin`，密码由 `OTCI_ADMIN_PASSWORD` 或默认值初始化。
+- 鉴权：登录后写 `otci-token` Cookie（24h 滑动过期），支持 `token` 请求头；`/api/*` 默认要求登录，`/api/runmode`、`/open/*`、`/device/register` 等保持公开。
+- 指令签名：`POST /api/devices/command` 可选校验 `sign = HMAC-SHA256(key, type + "&" + compactJSON(params) + "&" + timestamp)`，时间窗 ±180 秒。
+- 镜像任务：内存任务池（distribute / local-distribute / upload-to-server / clone），进度事件经 `/sse` 推送；hosted 模式下按配置转发到 `otci-imgservice`。
+- Web UI：内嵌静态前端（`internal/console/web/index.html`），含登录、数据概览、终端、分组、镜像、用户、设置页面。
+- 系统集成：PXE/DHCP/FRP/云端 SSE 等以状态与配置文件方式编排（`<dataDir>/pxe/runtime-context.json`、`<dataDir>/dhcp-config.json`），Websockify 为真实 WebSocket→TCP 代理；镜像编辑分享写入 `image_edit_shares` 表；日志导出生成本地 ZIP。
+
+## 3. 镜像服务 `otci-imgservice`
+
+- 路由：58 条，覆盖 hello、审计、文件（列表/上传/详情/删除）、目录（CRUD/树/移动）、镜像（CRUD/克隆）、版本（CRUD/保存）、镜像组（CRUD/克隆/取消克隆/回滚/移动/进度/下载状态/版本校验）、镜像组版本（CRUD/注册/保存/共享开关）、虚拟机（列表/创建/详情/删除/启停/暂停/恢复/重启/共享目录）与 VNC WebSocket 代理。
+- 存储：SQLite（`<dataDir>/imgservice.db`）；文件 blob 位于 `<storageDir>/files/<uuid>`；VM 共享目录 `<dataDir>/share`。
+- 虚拟机：配置 `OTCI_QEMU_BIN` 且可执行时，启动/重启会真实拉起 QEMU（`-vnc 127.0.0.1:1`、user-net），否则以状态机记录（`qemu_pid=0`）。
+- VNC：`GET /vnc_server` 在 WebSocket 升级后连接 `OTCI_VNC_HOST`（默认 `127.0.0.1:5901`）并双向转发；非 WebSocket 请求返回服务信息。
+- 鉴权：面向受信管理网络；控制台/终端调用时携带 `token` 头。部署时请置于受控网络或反向代理之后。
+
+## 4. 升级服务 `otci-upgrader`
+
+- 路由：11 条，覆盖 `/upgrade`、`/upgrade/package`、`/upgrade/rollback`、`/upgrade/status`、`/upgrade/version`、`/upgrade/task`、`/upgrade/task/{taskId}`、`/upgrade/task/{taskId}/progress`、`/upgrade/task/{taskId}/logs`、`/upgrade/task/{taskId}/logs/download`、`/upgrade/task/{taskId}/events`（SSE）。
+- 鉴权：`token` 请求头（或 `Authorization: Bearer`），取值来自 `OTCI_UPG_CLIENT_TOKEN_FILE` 指向的原始令牌文件，或 `OTCI_UPG_TOKEN_FILE` 中的 `tokens` 列表；未配置令牌来源时只允许回环地址。
+- TLS：默认自签证书（`OTCI_UPG_TLS_CERT`/`KEY`），可通过 `OTCI_UPG_NO_TLS=1` 关闭用于本地调试。
+- 升级流程：校验 ZIP 结构/路径穿越 → 可选 Ed25519 验签（`manifest.json` + `signature.ed25519`）→ 解压到 `releases/<id>` → 解析 `manifest.json` 的版本与镜像 → 记录 release → 可选执行 k3s 激活（`OTCI_UPG_EXECUTION=1`，否则仅暂存）→ 更新 `installation` 当前/上一版本 → 完成。每阶段写入事件与日志表，失败时清空活动任务并记录 error。
+- 回滚：交换 `installation` 当前/上一版本并生成回滚任务；无基线返回 code `500705`。
+
+## 5. GuestTool `otci-guesttool`
+
+- 信令 WebSocket：`ws://<ip>:12377/signal`，处理 `{id, method, params, timestamp, sign}`，返回 `{id, method, code, message, result, data}`。
+- 本地 API：`:39601` 提供 `/health`、`/api/v1/device`、`/api/v1/disk`、`/api/v1/platform`、`/rpc`。
+- Ability：`/software_activity/api/v2/activity`、`/api/v3/activity`、`/api/v3/activity/fetch/boot_software`、`/api/v3/boot/fetch`、`/api/v3/software/info`、`/api/v3/icon/get_by_software`、`/api/v3/ping`；软件目录启动时从 dpkg/apk 数据库扫描（或回退 `/usr/bin`），软件活动/启动记录写入 `software_activity.db`。
+- 方法空间：实现 `method.baseInfo`、`method.diskSpace`、`method.device.hardware.info`、`method.device.property.get`、`method.device.policy.get/config`、`method.device.reboot/shutdown`、`method.device.restore`、`method.device.restore.defaultSetting`、`method.device.rename`、`method.device.synctime`、`method.device.set.restore.mode`、`method.device.clear.tci.recyclebin`、`method.device.switch.image`、`method.image.get.imageList`、`method.image.downloadImage`、`method.image.defrag/delete.image.diff/RestoreImageWhiteList`、`method.filetransfer.pushFile.*`、`method.deviceCode.*`、`method.common.*`、`method.bindInfo.get`、`method.command.istci` 等；其余 `method.*` 走兼容记录并返回 accepted。
+- 引导模式：`bootmode.go` 实现 `bootenv` 1/2/3/6/7 与 EFI 标志（`BootGuestOSStatus=1` → `--Fix`、`BootHostForceOnce=1` → `--UpdateOS`、`CtrlF5Status=1` → 还原、pending reset → `reset-terminal-boot`、`BootGuestOS=1` → GuestOS）的纯函数判定，CLI 与桌面 init 脚本共用。
+- 状态：EFI 标志、当前镜像选择、策略、还原请求保存在 `<dataDir>/state/*.json`；pending reset 写入 `<cowDir>/.tci_pending_reset`。
+
+## 6. 配网 `otci-network`
+
+- 校验：方法（dhcp/static）、网卡名、单播 IPv4、前缀 0-32（或点分掩码）、网关非本机且与地址同子网、DNS 拆分去重。
+- 应用：备份现有 `/etc/network/interfaces` 到 `/var/lib/otci-network/backups/<时间>/`，原子写配置与 `resolv.conf`，调用 `ip`/`ifdown`/`udhcpc`（dry-run 不执行），写 `/etc/otci/.network-configured`。
+- `--root`/`OTCI_NET_ROOT` 可用于测试或镜像内 chroot；`--dry-run` 只校验并写文件。
+
+## 7. 进程与构建关系
+
+- 所有 Go 组件共用 `internal/common`：JSON 封套、SQLite 打开（WAL、单连接、busy timeout）、原子写文件、随机 ID/UUID、密码哈希、HMAC 签名、本机 IP/MAC。
+- `internal/routes/routes.go` 为路由清单数据，三个服务启动时校验注册数等于清单条目数，缺失会直接启动失败。
+- 构建：`Makefile` 本地编译/测试；GitHub Actions 四个工作流分别产出控制台、GuestTool、服务器系统 ISO、云桌面系统 ISO。
+- Alpine 镜像：`build/alpine/common.sh` 负责下载 minirootfs、安装软件包、打包 rootfs/initramfs、生成 GRUB ISO；`build/server-system` 与 `build/desktop-system` 只描述各自的包列表、init 脚本和文件布局。

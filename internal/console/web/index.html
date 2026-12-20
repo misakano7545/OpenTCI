@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTCI 控制台</title>
+<style>
+:root{--bg:#0b1220;--panel:#121b2e;--panel2:#17233b;--line:#243352;--text:#e6edf7;--muted:#8ea0bf;--accent:#4f8cff;--ok:#2fbf71;--warn:#f0b429;--bad:#ef5350}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:6px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{background:#3a1d24;border-color:#5c2a33;color:#ff9a9a}
+input,select{background:#0d1526;border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:6px;outline:none}input:focus{border-color:var(--accent)}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center}
+.login-card{width:340px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px}
+.login-card h1{font-size:20px;margin:0 0 4px}.login-card p{color:var(--muted);margin:0 0 20px;font-size:13px}
+.login-card input{width:100%;margin-bottom:12px}.login-card button{width:100%}
+#app{display:none;min-height:100vh}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{font-weight:700;font-size:16px;letter-spacing:.2px}.brand span{color:var(--accent)}
+nav{display:flex;gap:4px;flex:1}nav button{background:transparent;border-color:transparent;color:var(--muted)}nav button.active{background:var(--panel2);color:var(--text);border-color:var(--line)}
+.who{color:var(--muted);font-size:13px}
+main{padding:20px;max-width:1440px;margin:0 auto}
+h2{font-size:16px;margin:0 0 14px}h3{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}.card .k{color:var(--muted);font-size:12px}.card .v{font-size:26px;font-weight:700;margin-top:6px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-weight:600}tr:hover td{background:#0f182a}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px}.badge.ok{background:#123223;color:#6fe3a1}.badge.off{background:#2a2f3a;color:#93a1b5}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:900px){.two{grid-template-columns:1fr}}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--line);padding:10px 14px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none}.toast.show{opacity:1}
+.muted{color:var(--muted)}.list{list-style:none;padding:0;margin:0}.list li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+</style>
+</head>
+<body>
+<div id="login">
+  <form class="login-card" id="loginForm">
+    <h1>OpenTCI <span>控制台</span></h1>
+    <p>云桌面管理平台 · 请登录</p>
+    <input id="loginName" placeholder="用户名" value="admin" autocomplete="username">
+    <input id="loginPass" type="password" placeholder="密码" autocomplete="current-password">
+    <button class="primary" type="submit">登录</button>
+    <p id="loginErr" style="color:#ff9a9a;margin:12px 0 0;min-height:18px"></p>
+  </form>
+</div>
+<div id="app">
+  <header>
+    <div class="brand">Open<span>TCI</span></div>
+    <nav id="nav">
+      <button data-view="dashboard" class="active">概览</button>
+      <button data-view="devices">终端</button>
+      <button data-view="groups">分组</button>
+      <button data-view="images">镜像</button>
+      <button data-view="users">用户</button>
+      <button data-view="settings">设置</button>
+    </nav>
+    <span class="who" id="who"></span>
+    <button id="logoutBtn">退出</button>
+  </header>
+  <main id="view"></main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s), h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtBytes=n=>{n=Number(n||0);const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]};
+async function api(path,opts={}){const o={credentials:'same-origin',headers:{'Content-Type':'application/json'},...opts};if(o.body&&typeof o.body!=='string')o.body=JSON.stringify(o.body);const r=await fetch(path,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok||(j&&j.code!=='000000')){if(r.status===401&&path!=='/check-login'){showLogin()}throw new Error((j&&j.message)||('HTTP '+r.status))}return j&&j.data}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2400)}
+function showLogin(){$('#login').style.display='flex';$('#app').style.display='none'}
+let currentUser=null,view='dashboard';
+async function boot(){try{const d=await api('/check-login');currentUser=d.user;$('#who').textContent=(d.user.displayName||d.user.name)+' · '+(d.user.roleKey||'');$('#login').style.display='none';$('#app').style.display='block';render()}catch(e){showLogin()}}
+$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();$('#loginErr').textContent='';try{await api('/login',{method:'POST',body:{name:$('#loginName').value,password:$('#loginPass').value}});boot()}catch(err){$('#loginErr').textContent=err.message}});
+$('#logoutBtn').onclick=async()=>{try{await api('/logout',{method:'POST',body:{}})}catch(e){}showLogin()};
+$('#nav').onclick=e=>{const b=e.target.closest('button[data-view]');if(!b)return;view=b.dataset.view;document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));render()};
+async function render(){const v=$('#view');v.innerHTML='<div class="muted">加载中…</div>';try{await ({dashboard:renderDashboard,devices:renderDevices,groups:renderGroups,images:renderImages,users:renderUsers,settings:renderSettings}[view])()}catch(e){v.innerHTML='<div class="panel">加载失败：'+h(e.message)+'</div>'}}
+async function renderDashboard(){const d=await api('/api/dashboard/stats',{method:'POST',body:{}});const g=await api('/api/dashboard/groups',{method:'POST',body:{}}).catch(()=>({groups:[]}));$('#view').innerHTML=`
+<h2>数据概览</h2><div class="cards">
+<div class="card"><div class="k">终端总数</div><div class="v">${d.deviceTotal}</div></div>
+<div class="card"><div class="k">在线终端</div><div class="v" style="color:var(--ok)">${d.deviceOnline}</div></div>
+<div class="card"><div class="k">离线终端</div><div class="v">${d.deviceOffline}</div></div>
+<div class="card"><div class="k">镜像数量</div><div class="v">${d.imageTotal}</div></div>
+<div class="card"><div class="k">分组数量</div><div class="v">${d.groupTotal}</div></div>
+<div class="card"><div class="k">运行中任务</div><div class="v">${d.runningTasks}</div></div></div>
+<div class="panel"><h3>分组终端数</h3><table><thead><tr><th>分组</th><th>终端数</th></tr></thead><tbody>${(g.groups||[]).map(x=>`<tr><td>${h(x.groupName)}</td><td>${x.count}</td></tr>`).join('')||'<tr><td colspan="2" class="muted">暂无分组</td></tr>'}</tbody></table></div>`}
+async function renderDevices(){const d=await api('/api/device/list',{method:'POST',body:{page:1,pageSize:200}});$('#view').innerHTML=`
+<h2>终端管理</h2><div class="panel"><div class="row"><input id="devKw" placeholder="搜索名称 / IP / MAC"><button class="primary" id="devSearch">搜索</button><button id="wakeAll">全部唤醒</button><span class="muted">共 ${d.total} 台，在线 ${d.onlineCount} 台</span></div>
+<table><thead><tr><th>名称</th><th>IP</th><th>MAC</th><th>CPU</th><th>内存</th><th>云桌面版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="devBody">
+${d.devices.map(x=>`<tr><td>${h(x.name)}</td><td class="mono">${h(x.ip)}</td><td class="mono">${h(x.mac)}</td><td>${h(x.cpuModel||'-')}</td><td>${fmtBytes(x.memorySize)}</td><td>${h(x.cloudDesktopVersion||'-')}</td><td><span class="badge ${x.online?'ok':'off'}">${x.online?'在线':'离线'}</span></td><td><button data-cmd="reboot" data-mac="${h(x.mac)}">重启</button> <button data-cmd="shutdown" data-mac="${h(x.mac)}">关机</button> <button class="danger" data-remove="${h(x.mac)}">移除</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">暂无终端</td></tr>'}</tbody></table></div>`;
+$('#devSearch').onclick=async()=>{const kw=$('#devKw').value;const r=await api('/api/device/search',{method:'POST',body:{keyword:kw}});toast('搜索到 '+r.total+' 台终端')};
+$('#wakeAll').onclick=async()=>{const r=await api('/api/wakeup/all',{method:'POST',body:{}});toast('已唤醒 '+r.count+' 台设备');renderDevices()};
+$('#devBody').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.cmd){const r=await api('/api/devices/command',{method:'POST',body:{devices:[{mac:b.dataset.mac}],command:{type:b.dataset.cmd,params:{}}}});toast('指令已下发');}if(b.dataset.remove){await api('/api/device/remove',{method:'POST',body:{mac:b.dataset.remove}});toast('已移入灰名单');renderDevices()}}}
+async function renderGroups(){const f=await api('/api/group-folder/list');const g=await api('/api/group/list');$('#view').innerHTML=`
+<h2>分组管理</h2><div class="two"><div class="panel"><h3>分组目录</h3><div class="row"><input id="folderName" placeholder="新目录名称"><button class="primary" id="addFolder">新建目录</button></div><ul class="list">${(f.folders||[]).map(x=>`<li><span>${h(x.folderName)}</span><span class="muted mono">#${x.id}</span></li>`).join('')||'<li class="muted">暂无目录</li>'}</ul></div>
+<div class="panel"><h3>设备分组</h3><div class="row"><input id="groupName" placeholder="新分组名称"><button class="primary" id="addGroup">新建分组</button></div><ul class="list">${(g.groups||[]).map(x=>`<li><span>${h(x.groupName)}</span><span class="muted">${x.deviceCount} 台设备</span></li>`).join('')||'<li class="muted">暂无分组</li>'}</ul></div></div>`;
+$('#addFolder').onclick=async()=>{await api('/api/group-folder/add',{method:'POST',body:{name:$('#folderName').value}});toast('目录已创建');renderGroups()};
+$('#addGroup').onclick=async()=>{await api('/api/group/add',{method:'POST',body:{name:$('#groupName').value}});toast('分组已创建');renderGroups()}}
+async function renderImages(){const d=await api('/api/image/list');const t=await api('/api/image/tasks');$('#view').innerHTML=`
+<h2>镜像管理</h2><div class="panel"><h3>本地镜像仓库</h3><div class="row"><input type="file" id="imgFile"><button class="primary" id="imgUpload">上传镜像</button><span class="muted">目录：${h(await api('/api/image/data-dir').then(x=>x.dataDir))}</span></div>
+<table><thead><tr><th>名称</th><th>类型</th><th>大小</th><th>路径</th><th>操作</th></tr></thead><tbody>${(d.items||[]).map(x=>`<tr><td>${h(x.name)}</td><td>${x.type==='folder'?'目录':'镜像'}</td><td>${x.type==='folder'?'-':fmtBytes(x.size)}</td><td class="mono">${h(x.path)}</td><td><button class="danger" data-del="${h(x.path)}">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">暂无镜像</td></tr>'}</tbody></table></div>
+<div class="panel"><h3>镜像任务</h3><table><thead><tr><th>任务 ID</th><th>类型</th><th>状态</th><th>进度</th></tr></thead><tbody>${(t.tasks||[]).map(x=>`<tr><td class="mono">${h(x.id)}</td><td>${h(x.kind)}</td><td>${h(x.status)}</td><td>${x.progress}%</td></tr>`).join('')||'<tr><td colspan="4" class="muted">暂无任务</td></tr>'}</tbody></table></div>`;
+$('#imgUpload').onclick=async()=>{const f=$('#imgFile').files[0];if(!f)return toast('请选择文件');const fd=new FormData();fd.append('file',f);const r=await fetch('/upload-image',{method:'POST',body:fd,credentials:'same-origin'});const j=await r.json();if(j.code!=='000000')return toast(j.message||'上传失败');toast('上传成功');renderImages()};
+$('#view').onclick=async e=>{const b=e.target.closest('button[data-del]');if(b){await api('/api/image/delete',{method:'POST',body:{path:b.dataset.del}});toast('已删除');renderImages()}}}
+async function renderUsers(){const u=await api('/api/remote-user/list');const r=await api('/api/role/list');$('#view').innerHTML=`
+<h2>用户与角色</h2><div class="two"><div class="panel"><h3>用户</h3><table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th></tr></thead><tbody>${(u.users||[]).map(x=>`<tr><td>${h(x.name)}</td><td>${h(x.displayName)}</td><td>${h(x.roleName||x.roleKey)}</td></tr>`).join('')}</tbody></table></div>
+<div class="panel"><h3>角色</h3><ul class="list">${(r.roles||[]).map(x=>`<li><span>${h(x.name)}</span><span class="muted">${(x.permissions||[]).length} 项权限</span></li>`).join('')}</ul></div></div>`}
+async function renderSettings(){const c=await api('/api/config');const s=await api('/api/dashboard/stats',{method:'POST',body:{}});$('#view').innerHTML=`
+<h2>系统设置</h2><div class="panel"><h3>服务端配置</h3><div class="row"><span class="muted">版本</span><span>${h((await api('/api/version')).version)}</span></div>
+<div class="row"><span class="muted">托管模式</span><span>${c.hostedMode?'是':'否'}</span></div>
+<div class="row"><span class="muted">传输方式</span><span>${h(c.transferType)} / ${h(c.imageTransferType)}</span></div>
+<div class="row"><span class="muted">数据目录</span><span class="mono">${h(c.dataDir)}</span></div>
+<div class="row"><span class="muted">镜像服务</span><span class="mono">${h(c.imageServiceUrl||'-')}</span></div>
+<div class="row"><span class="muted">升级服务</span><span class="mono">${h(c.upgraderUrl||'-')}</span></div>
+<div class="row"><button id="tokenBtn">签发升级令牌</button><button id="activeChk">检查激活状态</button></div><pre class="mono muted" id="settingsOut"></pre></div>
+<div class="panel"><h3>系统信息</h3><pre class="mono muted">${h(JSON.stringify(s,null,2))}</pre></div>`;
+$('#tokenBtn').onclick=async()=>{try{const r=await api('/api/upgrader/token',{method:'POST',body:{}});$('#settingsOut').textContent='token: '+r.token+'\nfile: '+r.tokenFile}catch(e){toast(e.message)}};
+$('#activeChk').onclick=async()=>{const r=await api('/active/check');$('#settingsOut').textContent=JSON.stringify(r,null,2)}}
+boot();
+</script>
+</body>
+</html>
