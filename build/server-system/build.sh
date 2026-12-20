@@ -21,10 +21,15 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
-    qemu-system-x86_64 qemu-img util-linux e2fsprogs dosfstools parted shadow \
+    qemu-system-x86_64 qemu-img ovmf util-linux e2fsprogs dosfstools parted shadow \
     openssh openssl iptables ip6tables ifupdown-ng kmod \
-    "ovmf?" "samba?" "nbd?"
+    "samba?" "nbd?"
 cleanup_rootfs_mounts "$rootfs"
+# The image service starts QEMU VMs; verify the binaries landed in the rootfs.
+for bin in qemu-system-x86_64 qemu-img; do
+    [ -x "$rootfs/usr/bin/$bin" ] || die "$bin missing from server image"
+done
+log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
 install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network
 

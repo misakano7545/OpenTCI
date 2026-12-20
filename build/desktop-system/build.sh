@@ -21,10 +21,15 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
-    qemu-system-x86_64 qemu-img e2fsprogs dosfstools parted ntfs-3g shadow \
+    qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod \
-    "nbd?" "ovmf?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
+    "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
 cleanup_rootfs_mounts "$rootfs"
+# QEMU runs the guest images locally on the desktop, so both binaries must exist.
+for bin in qemu-system-x86_64 qemu-img; do
+    [ -x "$rootfs/usr/bin/$bin" ] || die "$bin missing from desktop image"
+done
+log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
 install_binaries "$rootfs" "$BIN_DIR" otci-guesttool
 
@@ -75,8 +80,7 @@ EOF
 # Optional SSH access: inject a public key and enable sshd when the build is given one.
 if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
     mkdir -p "$rootfs/root/.ssh"
-    printf '%s
-' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
+    printf '%s\n' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
     chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
     mkdir -p "$rootfs/etc/ssh/sshd_config.d"
     cat > "$rootfs/etc/ssh/sshd_config.d/99-otci.conf" <<'EOF'
