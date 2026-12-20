@@ -10,20 +10,20 @@ bash "$ROOT/build/uefi/build.sh" "$ROOT/build/uefi/otciboot.c" "$WORK/otciboot.e
 bash "$ROOT/build/uefi/build.sh" "$ROOT/build/uefi/guesttest.c" "$WORK/guesttest.efi"
 
 # guest ESP partition (FAT16) holding the payload
-dd if=/dev/zero of="$WORK/part.fat" bs=1M count=8 status=none
+dd if=/dev/zero of="$WORK/part.fat" bs=1M count=32 status=none
 mkfs.vfat -F 16 "$WORK/part.fat" >/dev/null
 mmd -i "$WORK/part.fat" ::EFI ::EFI/BOOT
 mcopy -i "$WORK/part.fat" "$WORK/guesttest.efi" ::EFI/BOOT/BOOTX64.EFI
 
 # guest disk: MBR + one FAT partition, converted to qcow2 plus a diff overlay
-dd if=/dev/zero of="$WORK/guest.raw" bs=1M count=16 status=none
+dd if=/dev/zero of="$WORK/guest.raw" bs=1M count=40 status=none
 python3 - "$WORK/guest.raw" <<'PY'
 import struct, sys
 p = open(sys.argv[1], 'r+b')
 mbr = bytearray(512)
 entry = bytearray(16)
 entry[4] = 0x0c
-struct.pack_into('<II', entry, 8, 2048, 16384)
+struct.pack_into('<II', entry, 8, 2048, 65536)
 mbr[446:462] = entry
 mbr[510:512] = b'\x55\xaa'
 p.seek(0); p.write(mbr); p.close()
@@ -33,7 +33,7 @@ qemu-img convert -f raw -O qcow2 "$WORK/guest.raw" "$WORK/guest.qcow2"
 qemu-img create -f qcow2 -b "$WORK/guest.qcow2" -F qcow2 "$WORK/guest.diff.qcow2" >/dev/null
 
 # boot volume seen by OVMF: OTCIBOOT + config + guest images
-dd if=/dev/zero of="$WORK/esp.fat" bs=1M count=32 status=none
+dd if=/dev/zero of="$WORK/esp.fat" bs=1M count=128 status=none
 mkfs.vfat -F 32 "$WORK/esp.fat" >/dev/null
 mmd -i "$WORK/esp.fat" ::EFI ::EFI/BOOT ::EFI/OTCI
 mcopy -i "$WORK/esp.fat" "$WORK/otciboot.efi" ::EFI/BOOT/BOOTX64.EFI
