@@ -20,12 +20,6 @@ import (
 )
 
 func (s *Server) registerSystemRoutes() {
-	s.handle("GET", "/active/check", s.hActiveCheck)
-	s.handle("GET", "/active/code-factor", s.hActiveFactor)
-	s.handle("GET", "/active/sn", s.hActiveSN)
-	s.handle("POST", "/active/activate", s.hActivate)
-	s.handle("POST", "/active/activate-by-license", s.hActivateByLicense)
-	s.handle("GET", "/active/server-info", s.hActiveServerInfo)
 
 	s.handle("GET", "/api/ips", s.hIPs)
 	s.handle("GET", "/check-server-started", s.hCheckServerStarted)
@@ -62,112 +56,6 @@ func (s *Server) registerSystemRoutes() {
 	s.handle("POST", "/api/open-app", s.hOpenApp)
 	s.handle("POST", "/api/tcp-topology/get", s.hTopologyGet)
 	s.handle("POST", "/api/tcp-topology/set", s.hTopologySet)
-}
-
-func (s *Server) activeCodeFactor() string {
-	macs := common.LocalMACs()
-	if len(macs) == 0 {
-		return "00-00-00-00-00-00"
-	}
-	return strings.Join(macs, "-")
-}
-
-func (s *Server) expectedActiveCode() string {
-	h := sha256.Sum256([]byte("OpenTCI:" + strings.ToUpper(s.activeCodeFactor())))
-	return strings.ToUpper(hex.EncodeToString(h[:8]))
-}
-
-func (s *Server) machineSN() string {
-	for _, p := range []string{"/sys/class/dmi/id/product_serial", "/sys/firmware/devicetree/base/serial-number", "/etc/machine-id"} {
-		if b, err := os.ReadFile(p); err == nil {
-			if v := strings.TrimSpace(strings.TrimRight(string(b), "\x00")); v != "" {
-				return v
-			}
-		}
-	}
-	hn, _ := os.Hostname()
-	return strings.ToUpper(hn)
-}
-
-func (s *Server) isActive() bool {
-	if s.cfg.HostedMode {
-		return true
-	}
-	b, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "code.txt"))
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(string(b)) == s.expectedActiveCode()
-}
-
-func (s *Server) hActiveCheck(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	code := ""
-	if b, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "code.txt")); err == nil {
-		code = strings.TrimSpace(string(b))
-	}
-	active := s.isActive()
-	style := "inactive"
-	if active {
-		style = "permanent"
-		if s.cfg.HostedMode {
-			style = "permanent"
-		}
-	}
-	common.OK(w, map[string]any{"isActive": active, "active": active, "activeCode": code, "style": style, "hostedMode": s.cfg.HostedMode})
-}
-
-func (s *Server) hActiveFactor(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	common.OK(w, map[string]any{"activeCodeFactor": s.activeCodeFactor()})
-}
-
-func (s *Server) hActiveSN(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	common.OK(w, map[string]any{"sn": s.machineSN()})
-}
-
-func (s *Server) hActivate(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	code := common.FirstNonEmpty(common.Str(c.JSON, "code"), common.Str(c.JSON, "activeCode"))
-	if s.cfg.HostedMode {
-		_ = common.AtomicWriteFile(filepath.Join(s.cfg.DataDir, "code.txt"), []byte("hosted-active"), 0o600)
-		common.OK(w, map[string]any{"isActive": true, "style": "permanent"})
-		return
-	}
-	if code == "" {
-		common.Fail(w, http.StatusBadRequest, "400001", errors.New("激活码必填"))
-		return
-	}
-	if code != s.expectedActiveCode() && os.Getenv("OTCI_ACTIVATION_BYPASS") != "1" {
-		common.Fail(w, http.StatusForbidden, "403001", errors.New("激活码不正确"))
-		return
-	}
-	if err := common.AtomicWriteFile(filepath.Join(s.cfg.DataDir, "code.txt"), []byte(code), 0o600); err != nil {
-		common.Fail(w, http.StatusInternalServerError, "500000", err)
-		return
-	}
-	s.writeAudit(c, "system", "activate", "设备激活", "success")
-	common.OK(w, map[string]any{"isActive": true, "style": "permanent"})
-}
-
-func (s *Server) hActivateByLicense(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	if !s.cfg.HostedMode {
-		common.Fail(w, http.StatusBadRequest, "400010", errors.New("仅服务器版支持注册码激活"))
-		return
-	}
-	license := common.FirstNonEmpty(common.Str(c.JSON, "licenseCode"), common.Str(c.JSON, "code"))
-	if license == "" {
-		common.Fail(w, http.StatusBadRequest, "400001", errors.New("注册码必填"))
-		return
-	}
-	_ = common.AtomicWriteFile(filepath.Join(s.cfg.DataDir, "license.txt"), []byte(license), 0o600)
-	s.writeAudit(c, "system", "activate-license", "服务器版注册码激活", "success")
-	common.OK(w, map[string]any{"isActive": true, "style": "permanent", "licenseCode": license})
-}
-
-func (s *Server) hActiveServerInfo(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	if !s.cfg.HostedMode {
-		common.Fail(w, http.StatusBadRequest, "400010", errors.New("仅服务器版可用"))
-		return
-	}
-	common.OK(w, map[string]any{"isActive": s.isActive(), "isWanOnline": s.checkWAN(), "qrUrl": "", "activeStyle": 2})
 }
 
 func (s *Server) hIPs(w http.ResponseWriter, r *http.Request, c *Ctx) {
@@ -305,6 +193,18 @@ func (s *Server) localCPUModel() string {
 		}
 	}
 	return runtime.GOARCH
+}
+
+func (s *Server) machineSN() string {
+	for _, p := range []string{"/sys/class/dmi/id/product_serial", "/sys/firmware/devicetree/base/serial-number", "/etc/machine-id"} {
+		if b, err := os.ReadFile(p); err == nil {
+			if v := strings.TrimSpace(strings.TrimRight(string(b), "\x00")); v != "" {
+				return v
+			}
+		}
+	}
+	hn, _ := os.Hostname()
+	return strings.ToUpper(hn)
 }
 
 func (s *Server) hLocalDeviceInfo(w http.ResponseWriter, r *http.Request, c *Ctx) {

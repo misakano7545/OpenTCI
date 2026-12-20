@@ -8,7 +8,7 @@ OpenTCI 是一套面向机房 / 教室云桌面的 TCI（Transparent Computing I
 
 | 交付物 | 可执行文件 | 默认端口 | 职责 |
 |---|---|---|---|
-| 控制台 | `otci-console` | HTTP 33633 | 设备/分组/镜像/任务/用户/策略/审计/看板与 Web UI，共 199 条 API 路由 |
+| 控制台 | `otci-console` | HTTP 33633 | 设备/分组/镜像/任务/用户/策略/审计/看板与 Web UI，共 193 条 API 路由 |
 | GuestTool | `otci-guesttool` | 信令 WS 12377、本地 API 39601、Ability 39602 | 终端侧代理：硬件/镜像枚举、还原/切换镜像、文件传输、软件活动采集 |
 | 服务器系统 | `opentci-server-2.6.1-x86_64.iso` | 33633 / 60088 / 60180 | Alpine Live ISO，OpenRC 启动控制台、镜像服务、升级服务、配网工具 |
 | 客户端（云桌面）系统 | `opentci-desktop-2.6.1-x86_64.iso` | 12377 / 39601 / 39602 | Alpine Live ISO，启动 GuestTool、X11 桌面组件与引导模式解析 |
@@ -32,12 +32,12 @@ OpenTCI/
 │  └─ otci-network/
 ├─ internal/
 │  ├─ common/              响应封套、SQLite、签名、原子写文件等公共工具
-│  ├─ console/             控制台实现（199 路由、Web UI、30 表 SQLite）
+│  ├─ console/             控制台实现（193 路由、Web UI、30 表 SQLite）
 │  ├─ imgservice/          镜像服务实现（58 路由、目录/镜像/版本/镜像组/VM/VNC）
 │  ├─ upgrader/            升级服务实现（11 路由、任务/事件/日志/回滚/签名校验）
 │  ├─ guesttool/           GuestTool 代理、Ability、引导模式判定
 │  ├─ network/             配网校验与配置生成
-│  └─ routes/              由 API 清单生成的 199 + 58 + 11 条路由表
+│  └─ routes/              由 API 清单生成的 193 + 58 + 11 条路由表
 ├─ build/
 │  ├─ alpine/              共享 Alpine rootfs/initramfs/ISO 构建脚本
 │  ├─ server-system/       服务器系统 OpenRC 服务与 first-boot 脚本
@@ -189,7 +189,7 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 
 | 组件 | 路由数 | 验证方式 |
 |---|---|---|
-| 控制台 | 199 | `internal/console` 测试逐条校验注册数 = 路由表条目数，并覆盖登录、配置、设备、分组、策略、镜像上传、任务、上传下载、日志导出 |
+| 控制台 | 193 | `internal/console` 测试逐条校验注册数 = 路由表条目数，并覆盖登录、配置、设备、分组、策略、镜像上传、任务、上传下载、日志导出 |
 | 镜像服务 | 58 | `internal/imgservice` 测试逐条校验路由可解析，并覆盖目录/文件/镜像/版本/镜像组版本链/克隆/回滚/VM 生命周期 |
 | 升级服务 | 11 | `internal/upgrader` 测试逐条校验路由，并覆盖鉴权、ZIP 上传校验、任务阶段/日志/SSE、二次升级与回滚 |
 | GuestTool | 信令 WS + 本地 API + Ability | 测试覆盖引导模式表、设备/还原/切换镜像/镜像枚举、HTTP/RPC、WebSocket 命令与 Ability 软件活动接口 |
@@ -212,4 +212,4 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 - 控制台默认账号 `admin / admin` 仅用于初始部署，请通过 `OTCI_ADMIN_PASSWORD` 或登录后修改密码。
 - 控制台与升级服务共享令牌位于 `<dataDir>/upgrader-auth/client-token`，升级服务首次启动自动生成自签 TLS 证书。
 - 升级包签名校验使用 `OTCI_UPG_KEYS_DIR` 下的 Ed25519 公钥（`.pem`/`.pub`）；默认允许未签名包，设置 `OTCI_UPG_REQUIRE_SIGNATURE=1` 可强制验签。
-- 本实现不包含任何原始厂商的激活码算法、硬编码密钥或证书；激活逻辑为本项目独立生成的校验码，可用 `OTCI_ACTIVATION_BYPASS=1` 跳过本地激活码校验。
+- 本实现不含任何激活码/授权校验逻辑：所有功能免费开放，无激活码、无试用期、无功能门控；不包含任何原始厂商的激活码算法、硬编码密钥或证书。

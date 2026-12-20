@@ -80,7 +80,7 @@ func newTestServer(t *testing.T) (*console.Server, *client) {
 
 func TestConsoleRouteCoverage(t *testing.T) {
 	s, _ := newTestServer(t)
-	if s.HandlerCount() != len(routes.Console) || s.HandlerCount() != 199 {
+	if s.HandlerCount() != len(routes.Console) || s.HandlerCount() != 193 {
 		t.Fatalf("coverage: %d handlers vs %d routes", s.HandlerCount(), len(routes.Console))
 	}
 	for _, r := range routes.Console {

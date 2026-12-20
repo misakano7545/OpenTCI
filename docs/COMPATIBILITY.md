@@ -4,15 +4,17 @@
 
 | 组件 | 路由清单 | 注册数 = 清单数 | 测试 |
 |---|---|---:|---|
-| 控制台 | `internal/routes/routes.go` `Console` | 199 / 199 | `internal/console/console_test.go` 逐条校验并实测核心接口 |
+| 控制台 | `internal/routes/routes.go` `Console` | 193 / 193 | `internal/console/console_test.go` 逐条校验并实测核心接口 |
 | 镜像服务 | `internal/routes/routes.go` `ImageService` | 58 / 58 | `internal/imgservice/imgservice_test.go` 路由解析 + 核心业务流 |
 | 升级服务 | `internal/routes/routes.go` `Upgrader` | 11 / 11 | `internal/upgrader/upgrader_test.go` 路由解析 + 上传/升级/回滚 |
 
 路由路径、方法与原始控制台/镜像服务/升级服务的接口清单一致。响应封套按各服务原有风格：控制台使用字符串 code（成功 `000000`），镜像服务与升级服务使用整数 code（成功 `0`）。
 
+激活相关的 6 条路由（`/active/check`、`/active/code-factor`、`/active/sn`、`/active/activate`、`/active/activate-by-license`、`/active/server-info`）已从路由表与实现中整体删除：OpenTCI 不设激活码，全部功能免费开放，不存在功能门控。
+
 ## 2. 已实现并有测试的部分
 
-- 控制台：登录/登出/自动登录（本机）、角色与权限种子、用户 CRUD、偏好、水印模板、审计日志、配置读写、激活状态/因子/SN/激活、设备注册/列表/搜索/灰名单/指令、计划策略 CRUD、分组目录/分组/成员/管理员/排序/树导入与移动、本地镜像上传/列表/删除/重命名/移动/分享链接/编辑会话、镜像任务（计划/下发/本地分发/上传到服务器/克隆/重试/取消/删除）、上传文件与按 MD5 预检、日志导出、看板统计与分布、同传状态机、PXE/DHCP/FRP 状态接口、websockify 真实 WS→TCP 代理、VNC 密码派生、TCP 拓扑存储、自定义脚本。
+- 控制台：登录/登出/自动登录（本机）、角色与权限种子、用户 CRUD、偏好、水印模板、审计日志、配置读写、设备注册/列表/搜索/灰名单/指令、计划策略 CRUD、分组目录/分组/成员/管理员/排序/树导入与移动、本地镜像上传/列表/删除/重命名/移动/分享链接/编辑会话、镜像任务（计划/下发/本地分发/上传到服务器/克隆/重试/取消/删除）、上传文件与按 MD5 预检、日志导出、看板统计与分布、同传状态机、PXE/DHCP/FRP 状态接口、websockify 真实 WS→TCP 代理、VNC 密码派生、TCP 拓扑存储、自定义脚本。
 - 镜像服务：目录/文件/镜像/版本/镜像组/镜像组版本的完整 CRUD 与状态字段、镜像克隆、镜像组克隆与进度任务、回滚、下载状态、版本校验、VM 状态机（可接 QEMU）、VNC WebSocket 代理、审计。
 - 升级服务：令牌鉴权（文件/令牌集）、ZIP 结构与路径校验、SHA-256 校验、可选 Ed25519 验签、任务阶段与事件/日志持久化、SSE 事件流、NDJSON 日志下载、任务列表分页、乐观锁字段校验、回滚（含无基线 `500705`）、自签 TLS。
 - GuestTool：信令 WebSocket、本地 API、RPC、Ability 软件活动接口、引导模式判定表、还原/切换镜像/重命名/镜像枚举等动作，真实动作需显式开启。
@@ -43,7 +45,7 @@
 | PXE 引导文件 | 服务器镜像预置 `vmlinuz`/`initrd.gz`/`grub.cfg` 到 `/data/console/pxe/tftp-root`；GRUB EFI 引导程序本身由网卡/PXE 固件提供 | 无 |
 | 服务器 k3s | 服务器镜像内置 k3s 二进制（`OTCI_K3S_VERSION`，sha256 校验）与 OpenRC 单元 `k3s` | 容器镜像仓库与运行时由 k3s 自带 containerd 提供 |
 | 启动差分还原的真实分区布局 | 删除数据盘顶层差分文件；不做分区扩容/镜像写回 | 真机分区脚本（qemu-img/nbd 写回）仍属部署定制 |
-| 控制台默认激活 | 本地激活码由 `OpenTCI:` + 网卡 MAC 独立派生；托管模式默认已激活 | 替换为实际授权系统 |
+
 
 ## 4. 未在本机验证的部分
 
@@ -60,4 +62,4 @@
 - 默认管理员口令 `admin` 仅用于初始化，请通过 `OTCI_ADMIN_PASSWORD` 覆盖。
 - 升级服务默认允许未签名包；生产部署应设置 `OTCI_UPG_REQUIRE_SIGNATURE=1` 并提供可信公钥。
 - 控制台默认无 TLS，可通过 `OTCI_TLS=1` 启用自签 HTTPS；建议在前面加反向代理。
-- 源码不包含任何第三方厂商的密钥、证书、激活算法或品牌标识。
+- 源码不包含任何第三方厂商的密钥、证书或品牌标识，也不包含任何激活码/授权校验逻辑。

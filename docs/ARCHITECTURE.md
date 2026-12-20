@@ -30,7 +30,7 @@
 
 ## 2. 控制台 `otci-console`
 
-- 路由：199 条，按分组覆盖登录/激活、系统信息、座位编号、配置、自定义脚本、看板、设备发现与指令、计划策略、资产、分组目录/分组树、镜像仓库与任务、同传状态、PXE/DHCP、FRP/云端 SSE、websockify/VNC、网盘、用户/角色/偏好、水印、审计、开放接口、拓扑、日志导出、上传下载。
+- 路由：193 条，按分组覆盖登录、系统信息、座位编号、配置、自定义脚本、看板、设备发现与指令、计划策略、资产、分组目录/分组树、镜像仓库与任务、同传状态、PXE/DHCP、FRP/云端 SSE、websockify/VNC、网盘、用户/角色/偏好、水印、审计、开放接口、拓扑、日志导出、上传下载。
 - 存储：SQLite（`<dataDir>/local.db`），初始化时创建 30 张业务表（`internal/console/schema.sql`）；会话保存在内存，初始管理员 `admin`，密码由 `OTCI_ADMIN_PASSWORD` 或默认值初始化。
 - 鉴权：登录后写 `otci-token` Cookie（24h 滑动过期），支持 `token` 请求头；`/api/*` 默认要求登录，`/api/runmode`、`/open/*`、`/device/register` 等保持公开。
 - 指令签名：`POST /api/devices/command` 可选校验 `sign = MD5hex(method + "&" + compactJSON(params) + "&" + timestamp + "&pcdm")`（params 紧凑排序、空/非法→`{}`），时间窗 ±180 秒；与终端 `super_connect` 请求签名同一算法。
