@@ -184,7 +184,10 @@ jobs:
           if [ "$ok" != 1 ]; then echo "desktop VM SSH timeout"; tail -120 desktop-serial.log; kill "$(cat desktop.pid)" || true; exit 1; fi
           $SSH 'otci-install --yes /dev/sda && lsblk /dev/sda'
           $SSH 'sh -s' < build/vmtest/desktop-vnc.sh
-          python3 build/vmtest/vnc_grab.py 127.0.0.1 5900 vnc-frame.ppm
+          python3 build/vmtest/vnc_grab.py 127.0.0.1 5900 vnc-frame.ppm || {
+            $SSH 'echo --- xorg.log; cat /tmp/xorg.log; echo --- x11vnc.log; cat /tmp/x11vnc.log; echo --- x11vnc.out; cat /tmp/x11vnc.out; echo --- ps; ps w' || true
+            exit 1
+          }
           set +e
           $SSH 'sh -s' < build/vmtest/desktop-checks.sh
           rc=$?

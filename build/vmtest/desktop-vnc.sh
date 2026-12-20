@@ -25,12 +25,12 @@ Section "Screen"
     EndSubSection
 EndSection
 EOF
-Xorg :0 -config /tmp/xorg-dummy.conf vt7 -nolisten tcp -ac >/tmp/xorg.log 2>&1 &
+setsid Xorg :0 -config /tmp/xorg-dummy.conf vt7 -nolisten tcp -ac </dev/null >/tmp/xorg.log 2>&1 &
 sleep 4
 export DISPLAY=:0
-openbox >/tmp/openbox.log 2>&1 &
-xterm -geometry 100x28+30+30 -e 'echo MISAKAOS-GUI-READY; sleep 600' >/tmp/xterm.log 2>&1 &
-x11vnc -display :0 -rfbport 5900 -nopw -forever -shared -noxdamage -bg -o /tmp/x11vnc.log >/tmp/x11vnc.out 2>&1 || true
+setsid openbox </dev/null >/tmp/openbox.log 2>&1 &
+setsid xterm -geometry 100x28+30+30 -e 'echo MISAKAOS-GUI-READY; sleep 600' </dev/null >/tmp/xterm.log 2>&1 &
+setsid x11vnc -display :0 -rfbport 5900 -nopw -forever -shared -noxdamage -o /tmp/x11vnc.log </dev/null >/tmp/x11vnc.out 2>&1 &
 listen5900() { netstat -ltn 2>/dev/null | grep -q ':5900 ' || ss -ltn 2>/dev/null | grep -q ':5900 '; }
 i=0
 while [ $i -lt 20 ]; do
