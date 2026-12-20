@@ -121,6 +121,14 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 
 终端真实开关机、差分清理等动作默认是 dry-run（记录状态并返回 accepted）；只有显式设置 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 才会执行宿主命令。EFI 变量默认写入 `/sys/firmware/efi/efivars`（可用 `OTCI_GT_EFIVARS_DIR` 覆盖），efivarfs 不可写时仍保留 `<dataDir>/state/efivars.json` 镜像。
 
+### 双 OS 槽位（OS1 / OS2）
+
+客户端与服务器都有两个 OS 槽位。客户端镜像放在 `/mnt/disk/os1.qcow2`、`/mnt/disk/os2.qcow2`（或任意 `*.qcow2`），活动槽位记录在 `/mnt/disk/config/active-slot`：
+
+- `otci-guesttool slot` 查看槽位状态；`otci-guesttool slot os1|os2` 切换下一启动槽位。
+- 启动时 `boot-prepare.sh` 按活动槽位优先挂载，实现“更新写入非活动槽、切换后下次启动生效”。
+- GuestTool 方法 `method.device.get.slots` / `method.device.switchSlot`；控制台设备列表返回 `activeSlot`、`slots`（来自终端上报）。
+
 ### 云桌面运行模式：联动 / 单机
 
 云桌面镜像启动时可选择两种模式，均可正常运行：

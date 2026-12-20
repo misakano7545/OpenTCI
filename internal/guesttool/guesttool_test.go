@@ -417,3 +417,52 @@ func TestRegisterOnlyWhenLinked(t *testing.T) {
 		t.Fatalf("linked baseInfo = %v %v", info["mode"], info["consoleUrl"])
 	}
 }
+
+func TestDualSlotSelection(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OTCI_GT_DISK_DIR", filepath.Join(dir, "disk"))
+	t.Setenv("OTCI_GT_CONFIG_DIR", filepath.Join(dir, "config"))
+	if err := os.MkdirAll(filepath.Join(dir, "disk"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// No images: default os1.
+	if got := ActiveSlot(); got != Slot1 {
+		t.Fatalf("empty disk active = %q", got)
+	}
+	// Only os2 present: fall back to os2.
+	if err := os.WriteFile(SlotImage(Slot2), []byte("img"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ActiveSlot(); got != Slot2 {
+		t.Fatalf("only os2 present active = %q", got)
+	}
+	if err := os.WriteFile(SlotImage(Slot1), []byte("img"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Both present: explicit switch wins.
+	if err := SetActiveSlot("os2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ActiveSlot(); got != Slot2 {
+		t.Fatalf("after switch active = %q", got)
+	}
+	if err := SetActiveSlot("bogus"); err == nil {
+		t.Fatal("expected error for unknown slot")
+	}
+	a := newTestAgentCfg(t, func(c *Config) {
+		c.Mode = ModeStandalone
+		c.DiskDir = filepath.Join(dir, "disk")
+		c.ConfigDir = filepath.Join(dir, "config")
+	})
+	res, err := a.Dispatch("method.device.switchSlot", map[string]any{"slot": "os1"})
+	if err != nil || res["active"] != Slot1 {
+		t.Fatalf("switchSlot: %v %v", res, err)
+	}
+	info, err := a.Dispatch("method.device.get.slots", nil)
+	if err != nil || info["active"] != Slot1 || info["os2"] != true {
+		t.Fatalf("get.slots: %v %v", info, err)
+	}
+}

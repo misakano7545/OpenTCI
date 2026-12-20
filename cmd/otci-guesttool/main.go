@@ -159,6 +159,22 @@ func main() {
 		default:
 			log.Fatal("usage: otci-guesttool mode [show|linked|standalone]")
 		}
+	case "slot":
+		sub := ""
+		if len(os.Args) > 2 {
+			sub = os.Args[2]
+		}
+		switch sub {
+		case "", "show":
+			printJSON(guesttool.SlotInfo())
+		case "os1", "os2", "1", "2":
+			if err := guesttool.SetActiveSlot(sub); err != nil {
+				log.Fatalf("guesttool: %v", err)
+			}
+			printJSON(guesttool.SlotInfo())
+		default:
+			log.Fatal("usage: otci-guesttool slot [show|os1|os2]")
+		}
 	case "efivar":
 		a, err := guesttool.New(cfg)
 		if err != nil {
@@ -197,7 +213,7 @@ func main() {
 		fs.Parse(os.Args[2:])
 		printJSON(guesttool.DecideBootMode(guesttool.BootFlags{Bootenv: *be, BootGuestOSStatus: *status, BootGuestOS: *guest, BootHostForceOnce: *force, CtrlF5Status: *ctrl, PendingReset: *pending}))
 	default:
-		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|mode|efivar|selftest|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|mode|slot|efivar|selftest|version]\n")
 		os.Exit(2)
 	}
 }

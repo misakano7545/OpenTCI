@@ -171,6 +171,7 @@ func (s *Server) deviceMap(d Device) map[string]any {
 		"onlineStatus": d.Online, "cpuModel": d.CPUModel, "boardModel": d.BoardModel, "diskSize": d.DiskSize,
 		"memorySize": d.MemorySize, "cloudDesktopVersion": d.CloudVer, "gtVersion": d.GTVer, "model": d.Model,
 		"imageCount": d.ImageCount, "imageSize": d.ImageSize, "info": info,
+		"activeSlot": info["activeSlot"], "slots": info["slots"],
 	}
 }
 

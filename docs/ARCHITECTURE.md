@@ -56,6 +56,7 @@
 
 ## 5. GuestTool `otci-guesttool`
 
+- 双 OS 槽位：`/mnt/disk/os1.qcow2` 与 `os2.qcow2`，活动槽位存于 `/mnt/disk/config/active-slot`；`otci-guesttool slot [show|os1|os2]`，设备方法 `method.device.get.slots`、`method.device.switchSlot`；`boot-prepare.sh` 优先挂载活动槽镜像，控制台设备列表透出 `activeSlot`/`slots`。
 - 运行模式：`linked`（联动，向控制台注册/心跳，信令监听 `0.0.0.0:12377`）与 `standalone`（单机，不联系服务器，信令仅 `127.0.0.1:12377`，本地 QCOW2 直接 kexec 启动）。解析顺序 `OTCI_GT_MODE` > `otci.mode=` 内核参数 > `/mnt/disk/config/mode` > `/etc/otci/mode` > 默认；联动缺少控制台地址时回退单机。控制台地址来自 `OTCI_GT_CONSOLE_URL`、`otci.console=`、`/mnt/disk/config/console.url`、`/etc/otci/console.url`。`otci-guesttool mode [show|linked|standalone]` 查看/切换。
 
 - 信令 WebSocket：`ws://<ip>:12377/signal`，处理 `{id, method, params, timestamp, sign}`，返回 `{id, method, code, message, result, data}`。

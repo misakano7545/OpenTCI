@@ -48,7 +48,13 @@ fi
 # A failure is reported and keeps the host OS available instead of silently booting nothing.
 modprobe nbd max_part=8 2>/dev/null || true
 if [ -x /usr/local/bin/otci-tci ]; then
-    for img in /mnt/disk/*.qcow2; do
+    # Dual OS slots: prefer the active slot image, else any image on the disk.
+    slot_img=""
+    aslot="$(/usr/local/bin/otci-guesttool slot 2>/dev/null | sed -n 's/.*"active": "\([a-z0-9]*\)".*/\1/p' | head -1)"
+    if [ -n "${aslot:-}" ] && [ -f "/mnt/disk/$aslot.qcow2" ]; then
+        slot_img="/mnt/disk/$aslot.qcow2"
+    fi
+    for img in ${slot_img:-/mnt/disk/*.qcow2}; do
         case "$img" in
             *.diff.qcow2) continue ;;
         esac

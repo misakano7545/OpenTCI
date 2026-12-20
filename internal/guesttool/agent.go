@@ -219,8 +219,9 @@ func (a *Agent) deviceInfo() map[string]any {
 		"boardModel": readTrim("/sys/class/dmi/id/board_name"), "cpuModel": cpuModel(),
 		"memorySize": memoryBytes(), "diskSize": diskTotal(a.cfg.DiskDir), "version": a.cfg.Version,
 		"gtVersion": a.cfg.Version, "desktoptype": "opentci", "iptype": "lan", "os": "linux",
-		"mode": a.mode(), "consoleUrl": a.cfg.ConsoleURL,
-		"macs": macs, "ips": ips, "uptimeSeconds": int64(time.Since(a.startedAt).Seconds()),
+		"mode": a.mode(), "consoleUrl": a.cfg.ConsoleURL, "activeSlot": ActiveSlot(),
+		"slots": SlotInfo(),
+		"macs":  macs, "ips": ips, "uptimeSeconds": int64(time.Since(a.startedAt).Seconds()),
 	}
 }
 
@@ -320,6 +321,14 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 			_ = os.WriteFile("/etc/hostname", []byte(name+"\n"), 0o644)
 		}
 		return map[string]any{"success": true, "hostname": name}, nil
+	case "method.device.get.slots", "method.device.slots":
+		return SlotInfo(), nil
+	case "method.device.switchSlot", "method.device.switch.slot":
+		slot := common.FirstNonEmpty(common.Str(params, "slot"), common.Str(params, "name"))
+		if err := SetActiveSlot(slot); err != nil {
+			return nil, err
+		}
+		return map[string]any{"success": true, "active": ActiveSlot()}, nil
 	case "method.device.synctime":
 		now := time.Now()
 		return map[string]any{"timestamp": now.Unix(), "time": now.Format(time.RFC3339)}, nil

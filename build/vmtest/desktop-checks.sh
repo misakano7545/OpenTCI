@@ -11,6 +11,10 @@ otci-guesttool mode | grep -q '"signal": "127.0.0.1:12377"'
 OTCI_GT_CONFIG_DIR=/tmp/modecheck otci-guesttool mode linked
 grep -qx linked /tmp/modecheck/mode
 OTCI_GT_CONFIG_DIR=/tmp/modecheck OTCI_GT_CONSOLE_URL=http://127.0.0.1:33633 otci-guesttool mode | grep -q '"mode": "linked"'
+echo "== dual OS slots"
+otci-guesttool slot
+otci-guesttool slot os2 | grep -q '"active": "os2"'
+otci-guesttool slot os1 | grep -q '"active": "os1"'
 echo "== efivarfs write/read"
 mount | grep efivarfs || true
 ls /sys/firmware/efi/efivars | head -5
