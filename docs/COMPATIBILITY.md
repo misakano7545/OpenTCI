@@ -28,7 +28,7 @@
 | DHCP / TFTP / PXE | `internal/pxe`：DHCPv4 地址池与租约（DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/INFORM、PXE 66/67 选项、广播/单播/中继回复）；TFTP RRQ、blksize/tsize 协商、路径越界拒绝；控制台 `/api/dhcp/start|end`、`/api/pxe/start|stop` 真实监听 67/69/18923（可覆盖） | `internal/pxe/pxe_test.go`、`internal/console/infra_test.go` |
 | 反向隧道 / 云端 SSE | `internal/tunnel`：WebSocket 客户端（注册、流复用、自动重连）与中继服务端（`/tunnel`、`/relay/{clientId}/{tunnel}/...` HTTP 反代）；`/api/frpc/start|stop`、`/api/cloud-sse/status|connect|sync` 接入真实连接与 SSE 订阅 | `internal/tunnel/tunnel_test.go`、`internal/console/infra_test.go` |
 | 同传 / P2P | `internal/transfer`：UDP 组播/单播分块同传 + SHA-256 校验；HTTP 分片 P2P（manifest、逐块校验、坏源切换、整文件校验）；`/api/celink/start|speed|end` 真实发送并统计速率；镜像下发任务在源文件与目标目录确定时执行真实复制与校验 | `internal/transfer/transfer_test.go`、`internal/console/infra_test.go` |
-| TCI 虚拟盘与透明引导 | 桌面镜像内置 `otci-tci`（qemu-nbd + device-mapper 暴露 `/dev/mapper/swsd_nvme`，kexec 直接切入 Guest 内核）；差分 overlay 与删除式还原；术语与限制见 `docs/TCI.md` | `internal/tcidrive/tcidrive_test.go` |
+| TCI 虚拟盘与透明引导 | 桌面镜像内置 `otci-tci`（qemu-nbd + device-mapper 暴露 `/dev/mapper/swsd_nvme`，kexec 直接切入 Guest 内核，自动发现镜像内内核/initrd）；差分 overlay 与删除式还原；UEFI 直启由 `OTCIBOOT.EFI` 完成（QCOW2+差分链、内置 FAT16/32 读取）；术语与限制见 `docs/TCI.md` | `internal/tcidrive/tcidrive_test.go`、`Test UEFI QCOW2 Boot`、`Test VM (QEMU/OVMF)` |
 | 终端指令下发 | 控制台维护到终端 `:12377/signal` 的持久 WebSocket 连接池（按设备 IP，断线自动重连）；`/api/devices/command` 同步等待终端应答并回传 `delivered`/`result` | `internal/console/infra_test.go`（持久连接、应答透传） |
 | k3s 真实激活 | 升级服务 `OTCI_UPG_EXECUTION=1`：写入 deployment 清单、复制 image.tar（存在 k3s 时 `k3s ctr images import`）、`rc-service k3s restart` / `systemctl restart k3s` / `OTCI_K3S_RESTART_CMD`、轮询 `OTCI_UPG_HEALTH_URL`；失败不改安装状态，回滚重新激活并体检 | `internal/upgrader/upgrader_test.go`（执行/健康/回滚） |
 | EFI 变量与差分还原 | GuestTool 读写 `/sys/firmware/efi/efivars/<Name>-<GUID>`（属性位 + 数据，目录可用 `OTCI_GT_EFIVARS_DIR` 覆盖），不可写时回退 JSON 镜像；`method.device.restore` 在 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 时删除 `*.diff`/`*.delta`/`diff_*`；`restore-apply` 与桌面 `boot-prepare.sh` 清除 pending reset 并清理差分 | `internal/guesttool/guesttool_test.go` |
@@ -45,10 +45,13 @@
 ## 4. 未在本机验证的部分
 
 - Alpine 系统镜像在 GitHub Actions 的 Ubuntu runner 上直接 chroot 构建（不使用容器），产出服务器与云桌面 ISO。
-- 真实 QEMU 开机、VNC 画面输出、GRUB 引导、真实固件环境下的 efivarfs 写入与主机含多网卡/路由的 DHCP 广播未做真机试运行。
-- 真实 k3s 集群上的 `rc-service k3s restart` 与镜像导入未实测（测试用假的 restart 命令与本地健康端点覆盖流程）。
+- `Test VM (QEMU/OVMF)` 工作流在真实 QEMU+OVMF 虚拟机中完成验证：服务器系统（控制台健康检查、efivarfs、`otci-tci` 镜像创建/差分、k3s 启动/镜像导入/重启）与云桌面系统（efivarfs 写入读取、组播自测、kexec 切换并输出 `KEXEC-OK`）。
+- `Test UEFI QCOW2 Boot` 工作流在 OVMF 中验证 `OTCIBOOT.EFI` 从 QCOW2（含差分 backing）读取并链接加载 Guest EFI 程序。
+- 真实 QEMU 开机、GRUB 引导与固件环境下 efivarfs 写入已由 Test VM 工作流覆盖；物理机硬件、VNC 画面输出、真实多网卡/路由的 DHCP 广播未做真机试运行。
+- 真实 k3s 集群上的 `rc-service k3s restart` 与镜像导入已在服务器虚拟机内实测；升级服务对 k3s 的激活/回滚流程仍由单元测试（`OTCI_UPG_EXECUTION=1` + 假 restart 命令 + 本地健康端点）覆盖。
+- OVMF 固件对新建任意固件变量可能返回 `EINVAL`（测试改用存在的 `BootOrder` 验证真实写入）；真实固件需预置自定义变量或放宽变量策略。
 - 未与原始客户端/固件做线级互操作测试；协议方法名、路径与字段按清单实现，算法与默认值属于独立实现。
-- 真实网络中的组播（IGMP）未在测试环境覆盖，测试使用同协议栈的单播投递路径。
+- 组播（IGMP）已在云桌面虚拟机内用 `otci-guesttool selftest multicast` 覆盖（加入组播组、发送并校验接收文件）。
 ## 5. 安全说明
 
 - 默认管理员口令 `admin` 仅用于初始化，请通过 `OTCI_ADMIN_PASSWORD` 覆盖。
