@@ -232,6 +232,18 @@ static EFI_STATUS EFIAPI blk_write(EFI_BLOCK_IO_PROTOCOL *this, UINT32 mediaId, 
     return EFI_WRITE_PROTECTED;
 }
 
+static EFI_STATUS EFIAPI blk_flush(EFI_BLOCK_IO_PROTOCOL *this) {
+    return EFI_SUCCESS;
+}
+
+static void serial_hex(const char *tag, const UINT8 *b, UINTN n) {
+    static const char hexd[] = "0123456789abcdef";
+    serial_puts(tag);
+    for (UINTN i = 0; i < n; i++) { outb(COM1, hexd[b[i] >> 4]); outb(COM1, hexd[b[i] & 15]); }
+    serial_puts("
+");
+}
+
 static void serial_path(const char *tag, const CHAR16 *p) {
     serial_puts(tag);
     for (UINTN i = 0; p[i]; i++) outb(COM1, (UINT8)p[i]);
@@ -335,6 +347,9 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     EFI_STATUS st = qcow_open(root, image_path, &ctx->qcow, 0);
     if (EFI_ERROR(st)) { fail("cannot open qcow2 image"); return EFI_LOAD_ERROR; }
     ctx->sector = AllocatePool(512);
+    st = qcow_read(ctx->qcow, 0, ctx->sector, 512);
+    serial_puts("OTCIBOOT-SECTOR0 st="); { char nb[16]; int l = 0; UINTN v = (UINTN)st; if (v == 0) nb[l++] = '0'; while (v) { nb[l++] = '0' + (v % 10); v /= 10; } while (l--) outb(COM1, nb[l]); }
+    serial_hex(" sig=", ctx->sector + 510, 2);
     ctx->media.MediaId = 0x4F544349;
     ctx->media.MediaPresent = TRUE;
     ctx->media.LogicalPartition = FALSE;
@@ -346,6 +361,7 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     ctx->blkio.Reset = blk_reset;
     ctx->blkio.ReadBlocks = blk_read;
     ctx->blkio.WriteBlocks = blk_write;
+    ctx->blkio.FlushBlocks = blk_flush;
     ctx->dp.Header.Type = 4; // MEDIA_DEVICE_PATH
     ctx->dp.Header.SubType = 10; // MEDIA_VENDOR_DP
     ctx->dp.Header.Length[0] = sizeof(VENDOR_MEDIA_DP);
@@ -367,7 +383,16 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
         guest_fs = find_guest_fs();
         if (!guest_fs) uefi_call_wrapper(gBS->Stall, 1, 50000);
     }
-    if (!guest_fs) { fail("guest file system not mounted by firmware"); return EFI_LOAD_ERROR; }
+    if (!guest_fs) {
+        EFI_HANDLE *hs = NULL; UINTN cnt = 0; EFI_GUID sg = gSimpleFsGuid;
+        uefi_call_wrapper(gBS->LocateHandleBuffer, 5, ByProtocol, &sg, NULL, &cnt, &hs);
+        serial_puts("OTCIBOOT-FSCOUNT "); { char nb[16]; int l = 0; UINTN v = cnt; if (v == 0) nb[l++] = '0'; while (v) { nb[l++] = '0' + (v % 10); v /= 10; } while (l--) outb(COM1, nb[l]); }
+        serial_puts("
+");
+        if (hs) FreePool(hs);
+        fail("guest file system not mounted by firmware");
+        return EFI_LOAD_ERROR;
+    }
     EFI_FILE_PROTOCOL *groot = NULL;
     st = uefi_call_wrapper(guest_fs->OpenVolume, 2, guest_fs, &groot);
     if (EFI_ERROR(st) || !groot) { fail("cannot open guest volume"); return EFI_LOAD_ERROR; }
