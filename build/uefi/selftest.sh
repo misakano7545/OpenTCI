@@ -30,7 +30,7 @@ p.seek(0); p.write(mbr); p.close()
 PY
 dd if="$WORK/part.fat" of="$WORK/guest.raw" bs=512 seek=2048 conv=notrunc status=none
 qemu-img convert -f raw -O qcow2 "$WORK/guest.raw" "$WORK/guest.qcow2"
-qemu-img create -f qcow2 -b "$WORK/guest.qcow2" -F qcow2 "$WORK/guest.diff.qcow2" >/dev/null
+(cd "$WORK" && qemu-img create -f qcow2 -b guest.qcow2 -F qcow2 guest.diff.qcow2 >/dev/null)
 
 # boot volume seen by OVMF: OTCIBOOT + config + guest images
 dd if=/dev/zero of="$WORK/esp.fat" bs=1M count=128 status=none

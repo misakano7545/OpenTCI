@@ -82,16 +82,22 @@ static void path_to_ucs2(const char *ascii, CHAR16 *out, UINTN max) {
     out[i] = 0;
 }
 
-// Join a backing file name (relative, forward slashes) with the directory of base.
+// Join a backing file name (ASCII, either absolute "/..." or relative to the
+// directory of base) into a UEFI path using backslash separators.
 static void join_path(const CHAR16 *base, const char *rel, CHAR16 *out, UINTN max) {
     UINTN n = 0;
-    UINTN last = 0;
-    for (UINTN i = 0; base[i] && n + 1 < max; i++) {
-        out[n++] = base[i];
-        if (base[i] == L'\\') last = n;
+    if (rel[0] != '/') {
+        UINTN last = 0;
+        for (UINTN i = 0; base[i] && n + 1 < max; i++) {
+            out[n++] = base[i];
+            if (base[i] == L'\\') last = n;
+        }
+        n = last;
+    } else {
+        out[n++] = L'\\';
+        rel++;
     }
-    n = last;
-    for (UINTN i = 0; rel[i] && n + 1 < max; i++) out[n++] = (CHAR16)(UINT8)rel[i];
+    for (UINTN i = 0; rel[i] && n + 1 < max; i++) out[n++] = rel[i] == '/' ? L'\\' : (CHAR16)(UINT8)rel[i];
     out[n] = 0;
 }
 
