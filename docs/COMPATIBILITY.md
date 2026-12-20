@@ -49,14 +49,15 @@
 
 ## 4. 未在本机验证的部分
 
-- Alpine 系统镜像在 GitHub Actions 的 Ubuntu runner 上直接 chroot 构建（不使用容器），产出服务器与云桌面 ISO。
-- `Test VM (QEMU/OVMF)` 工作流在真实 QEMU+OVMF 虚拟机中完成验证：服务器系统（控制台健康检查、efivarfs、`otci-tci` 镜像创建/差分、k3s 启动/镜像导入/重启）与云桌面系统（efivarfs 写入读取、组播自测、kexec 切换并输出 `KEXEC-OK`）。
-- `Test UEFI QCOW2 Boot` 工作流在 OVMF 中验证 `OTCIBOOT.EFI` 从 QCOW2（含差分 backing）读取并链接加载 Guest EFI 程序。
-- 真实 QEMU 开机、GRUB 引导与固件环境下 efivarfs 写入已由 Test VM 工作流覆盖；物理机硬件、VNC 画面输出、真实多网卡/路由的 DHCP 广播未做真机试运行。
-- 真实 k3s 集群上的 `rc-service k3s restart` 与镜像导入已在服务器虚拟机内实测；升级服务对 k3s 的激活/回滚流程仍由单元测试（`OTCI_UPG_EXECUTION=1` + 假 restart 命令 + 本地健康端点）覆盖。
-- OVMF 固件对新建任意固件变量可能返回 `EINVAL`（测试改用存在的 `BootOrder` 验证真实写入）；真实固件需预置自定义变量或放宽变量策略。
-- 未与原始客户端/固件做线级互操作测试；协议方法名、路径与字段按清单实现，算法与默认值属于独立实现。
-- 组播（IGMP）已在云桌面虚拟机内用 `otci-guesttool selftest multicast` 覆盖（加入组播组、发送并校验接收文件）。
+> 以下各项已在 GitHub Actions 的真实 VM/固件环境跑通（Test VM run 50696023115，commit 1805c4c）：服务器镜像与云桌面镜像在 ubuntu-24.04 runner 直接 chroot 构建；QEMU+OVMF 虚拟机内服务器系统（控制台健康检查、efivarfs、`otci-tci` 镜像创建/差分、k3s 启动/镜像导入/重启）、云桌面系统（efivarfs 写读、组播自测、kexec 输出 `KEXEC-OK`）、多网卡 DHCP（netns+veth，`DHCP-MULTINIC-OK`）、升级服务对真实 k3s 的升级/回滚（`UPGRADER-K3S-OK`）、OVMF 拒绝新变量时回退 diskvar 块（`DISKVAR-FALLBACK-OK`）、VNC 画面输出（RFB 抓帧 `screen=1280x800 … distinct_colors=2`）、`OTCIBOOT.EFI` 从 QCOW2（含差分 backing）链式加载（Test UEFI QCOW2 Boot）。
+
+仍无法在本机/CI 覆盖的部分：
+
+- **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS、VMware 均已在 QEMU 虚拟机覆盖，但真实主板/网卡/显卡的驱动兼容性需在目标机器上验证。
+- **与原始客户端/固件的线级互操作**：协议方法名、路径与字段按 RE 清单与实机观测实现，但未与原始专有客户端/固件做逐包比对；算法与默认值属于独立实现。
+- **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时改为写 512 字节 diskvar 块（仅支持已知控制变量，见 `diskvar.go`）；真实固件上需固件允许或预置变量，或配置 `OTCI_GT_DISKVAR_DEV` 指向磁盘块所在设备。
+- **磁盘分区扩容/真机数据盘布局**：启动差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
+
 ## 5. 安全说明
 
 - 默认管理员口令 `admin` 仅用于初始化，请通过 `OTCI_ADMIN_PASSWORD` 覆盖。
