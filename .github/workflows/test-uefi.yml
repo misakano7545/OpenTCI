@@ -1,0 +1,37 @@
+name: Test UEFI QCOW2 Boot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'build/uefi/**'
+      - '.github/workflows/test-uefi.yml'
+  pull_request:
+    paths:
+      - 'build/uefi/**'
+      - '.github/workflows/test-uefi.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uefi-selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install UEFI build and QEMU/OVMF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gnu-efi gcc-mingw-w64-x86-64 qemu-system-x86 qemu-utils ovmf \
+            mtools dosfstools python3 util-linux
+      - name: Build and boot OTCIBOOT in OVMF
+        run: bash build/uefi/selftest.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uefi-selftest-logs
+          path: build/.out/uefi/serial.log
+          if-no-files-found: ignore

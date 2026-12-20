@@ -9,6 +9,7 @@ on:
       - 'internal/common/**'
       - 'build/alpine/**'
       - 'build/desktop-system/**'
+      - 'build/uefi/**'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/build-desktop-system.yml'
@@ -66,7 +67,13 @@ jobs:
       - name: Install image build tools (host, no container)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils
+          sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils gnu-efi gcc-mingw-w64-x86-64
+      - name: Build UEFI boot loader
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bash build/uefi/build.sh build/uefi/otciboot.c "$PWD/dist/otciboot.efi"
+          ls -l dist/otciboot.efi
       - name: Pass optional SSH public key
         env:
           OTCI_ROOT_SSH_KEY: ${{ inputs.ssh_public_key || secrets.OTCI_ROOT_SSH_KEY }}
@@ -74,7 +81,7 @@ jobs:
       - name: Build Alpine-based desktop system ISO
         run: |
           set -euo pipefail
-          sudo -E env OTCI_VERSION="$OTCI_VERSION" OTCI_ROOT_SSH_KEY="$OTCI_ROOT_SSH_KEY" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/desktop" bash build/desktop-system/build.sh
+          sudo -E env OTCI_VERSION="$OTCI_VERSION" OTCI_ROOT_SSH_KEY="$OTCI_ROOT_SSH_KEY" OTCI_UEFI_BIN="$PWD/dist/otciboot.efi" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/desktop" bash build/desktop-system/build.sh
           sudo chown -R "$(id -u):$(id -g)" dist
       - uses: actions/upload-artifact@v4
         with:

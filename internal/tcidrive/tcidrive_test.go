@@ -133,3 +133,23 @@ func TestCreateBase(t *testing.T) {
 		t.Fatal("expected error for zero size")
 	}
 }
+
+func TestPickBootFiles(t *testing.T) {
+	root := t.TempDir()
+	boot := filepath.Join(root, "boot")
+	if err := os.MkdirAll(boot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"vmlinuz-lts", "initramfs-lts", "System.map", "config"} {
+		if err := os.WriteFile(filepath.Join(boot, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k, i := pickBootFiles(root)
+	if k != filepath.Join(boot, "vmlinuz-lts") || i != filepath.Join(boot, "initramfs-lts") {
+		t.Fatalf("pick = %q %q", k, i)
+	}
+	if k, i := pickBootFiles(t.TempDir()); k != "" || i != "" {
+		t.Fatalf("empty root should yield nothing, got %q %q", k, i)
+	}
+}

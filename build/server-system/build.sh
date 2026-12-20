@@ -77,13 +77,13 @@ if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; the
 fi
 # Ensure OpenRC has the basic sysinit/boot services linked (minirootfs ships them,
 # but keep this idempotent so the image also works when built from a fresh root).
-for svc in devfs dmesg hwdrivers mdev; do
+for svc in devfs dmesg hwdrivers mdev procfs sysfs; do
     if [ -f "$rootfs/etc/init.d/$svc" ]; then
         mkdir -p "$rootfs/etc/runlevels/sysinit"
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/sysinit/$svc"
     fi
 done
-for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom; do
+for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom swap sysctl; do
     if [ -f "$rootfs/etc/init.d/$svc" ]; then
         mkdir -p "$rootfs/etc/runlevels/boot"
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/boot/$svc"
@@ -134,12 +134,17 @@ if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
     printf '%s
 ' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
     chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
-    mkdir -p "$rootfs/etc/ssh/sshd_config.d"
-    cat > "$rootfs/etc/ssh/sshd_config.d/99-otci.conf" <<'EOF'
+    mkdir -p "$rootfs/etc/ssh"
+    if ! grep -q '^# otci-ssh' "$rootfs/etc/ssh/sshd_config" 2>/dev/null; then
+        cat >> "$rootfs/etc/ssh/sshd_config" <<'EOF'
+
+# otci-ssh
 PermitRootLogin prohibit-password
 PubkeyAuthentication yes
 PasswordAuthentication no
 EOF
+    fi
+    chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
     enable_service "$rootfs" sshd default
 fi
 

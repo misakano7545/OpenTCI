@@ -36,13 +36,21 @@ if [ -f /cow/.tci_pending_reset ]; then
 fi
 
 # TCI virtual disk: map the first QCOW2 guest image to /dev/mapper/swsd_nvme.
+# A failure is reported and keeps the host OS available instead of silently booting nothing.
+modprobe nbd max_part=8 2>/dev/null || true
 if [ -x /usr/local/bin/otci-tci ]; then
     for img in /mnt/disk/*.qcow2; do
         case "$img" in
             *.diff.qcow2) continue ;;
         esac
         [ -f "$img" ] || continue
-        /usr/local/bin/otci-tci attach "$img" > /run/otci/tci-disk.json 2>/dev/null || true
+        if /usr/local/bin/otci-tci attach "$img" > /run/otci/tci-disk.json 2>&1; then
+            if [ "${mode:-normal}" = "guestos" ]; then
+                /usr/local/bin/otci-tci boot "$img" >> /run/otci/tci-disk.json 2>&1                     || echo "guest boot failed, staying in host OS" >> /run/otci/tci-disk.json
+            fi
+        else
+            echo "attach failed: $(cat /run/otci/tci-disk.json 2>/dev/null)" >&2
+        fi
         break
     done
 fi

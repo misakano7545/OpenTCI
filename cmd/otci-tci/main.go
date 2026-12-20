@@ -85,21 +85,16 @@ func main() {
 		initrd := fs.String("initrd", "", "guest initrd path")
 		appendArgs := fs.String("append", "", "extra kernel command line")
 		_ = fs.Parse(os.Args[2:])
-		if fs.NArg() < 1 || *kernel == "" {
-			fmt.Fprintln(os.Stderr, "usage: otci-tci boot --kernel <vmlinuz> [--initrd <initrd>] [--append ...] <base.qcow2>")
+		if fs.NArg() < 1 {
+			fmt.Fprintln(os.Stderr, "usage: otci-tci boot [--kernel <vmlinuz>] [--initrd <initrd>] [--append ...] <base.qcow2>")
 			os.Exit(2)
 		}
 		base := fs.Arg(0)
-		dev, err := cfg.Attach(base)
-		if err != nil {
+		if err := cfg.BootImage(base, *kernel, *initrd, *appendArgs); err != nil {
 			out(map[string]any{"success": false, "error": err.Error()})
 			os.Exit(1)
 		}
-		if err := cfg.BootTransparent(dev, *kernel, *initrd, *appendArgs); err != nil {
-			out(map[string]any{"success": false, "error": err.Error()})
-			os.Exit(1)
-		}
-		out(map[string]any{"success": true, "device": dev})
+		out(map[string]any{"success": true, "device": cfg.Device()})
 	case "status":
 		_, devErr := os.Stat(cfg.Device())
 		res := map[string]any{"device": cfg.Device(), "attached": devErr == nil}
@@ -111,7 +106,7 @@ func main() {
 		}
 		out(res)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: otci-tci [create <qcow2> <sizeGB>|diff <qcow2>|attach <qcow2>|detach|restore <qcow2>|boot --kernel <vmlinuz> [--initrd <initrd>] <qcow2>|status]")
+		fmt.Fprintln(os.Stderr, "usage: otci-tci [create <qcow2> <sizeGB>|diff <qcow2>|attach <qcow2>|detach|restore <qcow2>|boot [--kernel <vmlinuz>] [--initrd <initrd>] <qcow2>|status]")
 		os.Exit(2)
 	}
 }

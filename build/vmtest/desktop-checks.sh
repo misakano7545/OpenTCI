@@ -1,0 +1,27 @@
+#!/bin/sh
+# Checks executed inside the desktop VM by the QEMU/OVMF test workflow.
+# The last step kexecs into a tiny initramfs; KEXEC-OK appears in the serial log.
+set -eu
+echo "== os"; cat /etc/os-release
+echo "== efivarfs write/read"
+otci-guesttool efivar set OtciTest 1
+od -An -tx1 /sys/firmware/efi/efivars/OtciTest-8be4df61-93ca-11d2-aa0d-00e098032b8c
+otci-guesttool efivar get OtciTest
+echo "== multicast IGMP selftest"
+otci-guesttool selftest multicast --group 239.10.10.10 --port 47777
+echo "== kexec switch"
+rm -rf /tmp/kx && mkdir -p /tmp/kx/bin /tmp/kx/lib
+cp /bin/busybox /tmp/kx/bin/busybox
+cp -L /lib/ld-musl-x86_64.so.1 /tmp/kx/lib/
+cat > /tmp/kx/init <<'EOF'
+#!/bin/busybox sh
+echo KEXEC-OK
+/bin/busybox poweroff -f
+EOF
+chmod +x /tmp/kx/init
+(cd /tmp/kx && find . | cpio -o -H newc 2>/dev/null | gzip -9) > /tmp/kexec-initramfs.gz
+kb=$(ls /boot/vmlinuz* | head -1)
+echo "kernel: $kb"
+kexec -l "$kb" --initrd=/tmp/kexec-initramfs.gz --append="console=ttyS0 rdinit=/init panic=-1"
+echo "KEXEC-LOADED"
+kexec -e

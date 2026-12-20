@@ -131,6 +131,13 @@ menuentry "$title" {
     initrd /boot/initrd.gz
 }
 EOF
+    if [ -f "$iso_dir/EFI/OTCI/OTCIBOOT.efi" ]; then
+        cat >> "$iso_dir/boot/grub/grub.cfg" <<EOF
+menuentry "$title (TCI UEFI QCOW2)" {
+    chainloader /EFI/OTCI/OTCIBOOT.efi
+}
+EOF
+    fi
     mkdir -p "$(dirname "$iso_out")"
     grub-mkrescue -o "$iso_out" "$iso_dir" >/dev/null 2>&1 || die "grub-mkrescue failed"
     (cd "$(dirname "$iso_out")" && sha256sum "$(basename "$iso_out")" > "$(basename "$iso_out").sha256")

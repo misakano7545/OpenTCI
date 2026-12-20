@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/misakano7545/OpenTCI/internal/guesttool"
+	"github.com/misakano7545/OpenTCI/internal/transfer"
 )
 
 func printJSON(v any) {
@@ -94,6 +96,53 @@ func main() {
 			log.Fatalf("guesttool: %v", err)
 		}
 		printJSON(res)
+	case "selftest":
+		if len(os.Args) < 3 || os.Args[2] != "multicast" {
+			log.Fatal("usage: otci-guesttool selftest multicast [--group 239.10.10.10] [--port 47777]")
+		}
+		fs := flag.NewFlagSet("selftest", flag.ExitOnError)
+		group := fs.String("group", "239.10.10.10", "multicast group")
+		port := fs.Int("port", 47777, "udp port")
+		_ = fs.Parse(os.Args[3:])
+		dir, err := os.MkdirTemp("", "otci-mcast-*")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		recv, err := transfer.Listen(*group, *port, dir)
+		if err != nil {
+			log.Fatalf("listen: %v", err)
+		}
+		defer recv.Close()
+		src := dir + "/payload.bin"
+		payload := make([]byte, 256<<10)
+		for i := range payload {
+			payload[i] = byte(i * 31)
+		}
+		if err := os.WriteFile(src, payload, 0o644); err != nil {
+			log.Fatal(err)
+		}
+		sender, err := transfer.NewSender(*group, *port, nil)
+		if err != nil {
+			log.Fatalf("sender: %v", err)
+		}
+		defer sender.Close()
+		go func() {
+			if err := sender.SendFile(context.Background(), src, "selftest.bin"); err != nil {
+				log.Printf("send: %v", err)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		got, err := recv.Wait(ctx)
+		if err != nil {
+			log.Fatalf("receive: %v", err)
+		}
+		body, err := os.ReadFile(got.Path)
+		if err != nil || string(body) != string(payload) {
+			log.Fatalf("payload mismatch")
+		}
+		printJSON(map[string]any{"ok": true, "group": *group, "port": *port, "bytes": len(body), "sha256": got.SHA256})
 	case "efivar":
 		a, err := guesttool.New(cfg)
 		if err != nil {

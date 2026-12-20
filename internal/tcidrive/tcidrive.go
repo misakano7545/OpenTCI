@@ -23,6 +23,9 @@ type Config struct {
 	DmSetupBin  string
 	KexecBin    string
 	ModprobeBin string
+	MountBin    string
+	UmountBin   string
+	BlkidBin    string
 	SysBlockDir string
 	// Run is a test seam; nil means execute the real binary.
 	Run func(name string, args ...string) error
@@ -34,6 +37,7 @@ func DefaultConfig() Config {
 		NBDDevice: "/dev/nbd0", MapperName: "swsd_nvme",
 		NbdBin: "qemu-nbd", QemuImgBin: "qemu-img", DmSetupBin: "dmsetup",
 		KexecBin: "kexec", ModprobeBin: "modprobe", SysBlockDir: "/sys/block",
+		MountBin: "mount", UmountBin: "umount", BlkidBin: "blkid",
 	}
 }
 
@@ -139,6 +143,12 @@ func (c Config) Restore(base string) (bool, error) {
 // BootTransparent loads the guest kernel and jumps into it without rebooting
 // through the firmware.
 func (c Config) BootTransparent(device, kernel, initrd, extra string) error {
+	return c.Boot(device, kernel, initrd, extra, nil)
+}
+
+// Boot loads the guest kernel, runs beforeExec (e.g. unmounting the borrowed
+// files) and then jumps into the kernel.
+func (c Config) Boot(device, kernel, initrd, extra string, beforeExec func()) error {
 	appendLine := "root=" + device
 	if extra != "" {
 		appendLine += " " + extra
@@ -151,5 +161,103 @@ func (c Config) BootTransparent(device, kernel, initrd, extra string) error {
 	if err := c.run(c.KexecBin, loadArgs...); err != nil {
 		return err
 	}
+	if beforeExec != nil {
+		beforeExec()
+	}
 	return c.run(c.KexecBin, "-e")
+}
+
+// pickBootFiles locates the guest kernel and initrd below a mounted root.
+func pickBootFiles(root string) (kernel, initrd string) {
+	entries, err := os.ReadDir(filepath.Join(root, "boot"))
+	if err != nil {
+		return "", ""
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if kernel == "" && strings.HasPrefix(n, "vmlinuz") {
+			kernel = filepath.Join(root, "boot", n)
+		}
+		if initrd == "" && (strings.HasPrefix(n, "initramfs") || strings.HasPrefix(n, "initrd")) {
+			initrd = filepath.Join(root, "boot", n)
+		}
+	}
+	return kernel, initrd
+}
+
+// DiscoverBoot finds the guest kernel/initrd inside the attached image by
+// mounting its first filesystem partition read-only. The caller must call
+// cleanup to unmount.
+func (c Config) DiscoverBoot(device string) (kernel, initrd string, cleanup func(), err error) {
+	if err := c.run(c.ModprobeBin, "nbd", "max_part=8"); err != nil {
+		return "", "", nil, err
+	}
+	dir, err := os.MkdirTemp("", "otci-guestroot-*")
+	if err != nil {
+		return "", "", nil, err
+	}
+	_ = c.run(c.BlkidBin, "-p", device)
+	candidates := []string{device + "p1", device + "1", device}
+	var mounted string
+	for _, dev := range candidates {
+		if _, statErr := os.Stat(dev); statErr != nil {
+			continue
+		}
+		if _, typErr := c.blkidType(dev); typErr != nil {
+			continue
+		}
+		if err := c.run(c.MountBin, "-o", "ro", dev, dir); err == nil {
+			mounted = dev
+			break
+		}
+	}
+	if mounted == "" {
+		_ = os.Remove(dir)
+		return "", "", nil, fmt.Errorf("镜像 %s 中没有可挂载的文件系统", device)
+	}
+	kernel, initrd = pickBootFiles(dir)
+	cleanup = func() {
+		_ = c.run(c.UmountBin, dir)
+		_ = os.Remove(dir)
+	}
+	if kernel == "" {
+		cleanup()
+		return "", "", nil, fmt.Errorf("镜像 %s 中未找到 /boot/vmlinuz*", device)
+	}
+	return kernel, initrd, cleanup, nil
+}
+
+func (c Config) blkidType(dev string) (string, error) {
+	if c.Run != nil {
+		return "ext4", c.Run(c.BlkidBin, "-o", "value", "-s", "TYPE", dev)
+	}
+	cmd := exec.Command(c.BlkidBin, "-o", "value", "-s", "TYPE", dev)
+	out, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		return "", fmt.Errorf("blkid: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// BootImage attaches base and boots its kernel. When kernel is empty it is
+// discovered inside the image.
+func (c Config) BootImage(base, kernel, initrd, extra string) error {
+	dev, err := c.Attach(base)
+	if err != nil {
+		return err
+	}
+	cleanup := func() {}
+	if kernel == "" {
+		k2, i2, cl, derr := c.DiscoverBoot(dev)
+		if derr != nil {
+			return derr
+		}
+		kernel, initrd, cleanup = k2, i2, cl
+	}
+	err = c.Boot(dev, kernel, initrd, extra, cleanup)
+	cleanup()
+	return err
 }

@@ -36,10 +36,24 @@ for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
 done
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
+# TCI UEFI boot method: firmware boots OTCIBOOT.EFI which mounts the QCOW2
+# guest image as a block device and chainloads the guest boot loader.
+if [ -n "${OTCI_UEFI_BIN:-}" ] && [ -f "$OTCI_UEFI_BIN" ]; then
+    mkdir -p "$rootfs/EFI/OTCI"
+    cp "$OTCI_UEFI_BIN" "$rootfs/EFI/OTCI/OTCIBOOT.efi"
+    printf 'image=\guest.qcow2
+loader=\EFI\BOOT\BOOTX64.EFI
+' > "$rootfs/EFI/OTCI/boot.cfg"
+else
+    log "OTCI_UEFI_BIN not set, UEFI QCOW2 boot loader not included"
+fi
+
 install_binaries "$rootfs" "$BIN_DIR" otci-guesttool otci-tci
 
 cp -a build/desktop-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true
+# Load the nbd module at boot so otci-tci can map QCOW2 images.
+mkdir -p "$rootfs/etc"; grep -qx nbd "$rootfs/etc/modules" 2>/dev/null || echo nbd >> "$rootfs/etc/modules"
 
 echo "misakaos-desktop" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
@@ -58,13 +72,13 @@ log "OS: $(grep '^PRETTY_NAME=' "$rootfs/etc/os-release")"
 if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; then
     printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
 fi
-for svc in devfs dmesg hwdrivers mdev; do
+for svc in devfs dmesg hwdrivers mdev procfs sysfs; do
     if [ -f "$rootfs/etc/init.d/$svc" ]; then
         mkdir -p "$rootfs/etc/runlevels/sysinit"
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/sysinit/$svc"
     fi
 done
-for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom; do
+for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom swap sysctl; do
     if [ -f "$rootfs/etc/init.d/$svc" ]; then
         mkdir -p "$rootfs/etc/runlevels/boot"
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/boot/$svc"
@@ -88,12 +102,17 @@ if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
     mkdir -p "$rootfs/root/.ssh"
     printf '%s\n' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
     chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
-    mkdir -p "$rootfs/etc/ssh/sshd_config.d"
-    cat > "$rootfs/etc/ssh/sshd_config.d/99-otci.conf" <<'EOF'
+    mkdir -p "$rootfs/etc/ssh"
+    if ! grep -q '^# otci-ssh' "$rootfs/etc/ssh/sshd_config" 2>/dev/null; then
+        cat >> "$rootfs/etc/ssh/sshd_config" <<'EOF'
+
+# otci-ssh
 PermitRootLogin prohibit-password
 PubkeyAuthentication yes
 PasswordAuthentication no
 EOF
+    fi
+    chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
     enable_service "$rootfs" sshd default
 fi
 
@@ -106,6 +125,10 @@ rm -rf "$iso_dir"
 mkdir -p "$iso_dir/boot"
 cp "$kernel" "$iso_dir/boot/vmlinuz"
 pack_initramfs "$rootfs" "$iso_dir/boot/initrd.gz"
+if [ -f "$rootfs/EFI/OTCI/OTCIBOOT.efi" ]; then
+    mkdir -p "$iso_dir/EFI"
+    cp -a "$rootfs/EFI/." "$iso_dir/EFI/"
+fi
 # bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
 # bootenv=2/3/7 for update / install / restore flows.
 cmdline="rdinit=/sbin/init bootenv=1 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
