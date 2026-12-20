@@ -49,7 +49,7 @@ typedef struct QCow {
 typedef struct {
     EFI_BLOCK_IO_PROTOCOL blkio;
     EFI_BLOCK_IO_MEDIA media;
-    QCow qcow;
+    QCow *qcow;
     EFI_HANDLE handle;
     VENDOR_MEDIA_DP dp;
     END_DP end;
@@ -219,15 +219,11 @@ static EFI_STATUS EFIAPI blk_read(EFI_BLOCK_IO_PROTOCOL *this, UINT32 mediaId, E
     if (mediaId != ctx->media.MediaId) return EFI_MEDIA_CHANGED;
     if (bufSize == 0) return EFI_SUCCESS;
     if (bufSize % 512) return EFI_BAD_BUFFER_SIZE;
-    return qcow_read(&ctx->qcow, lba * 512, (UINT8 *)buf, bufSize);
+    return qcow_read(ctx->qcow, lba * 512, (UINT8 *)buf, bufSize);
 }
 
 static EFI_STATUS EFIAPI blk_write(EFI_BLOCK_IO_PROTOCOL *this, UINT32 mediaId, EFI_LBA lba, UINTN bufSize, void *buf) {
     return EFI_WRITE_PROTECTED;
-}
-
-static EFI_STATUS EFIAPI blk_flush(EFI_BLOCK_IO_PROTOCOL *this) {
-    return EFI_SUCCESS;
 }
 
 static void serial_path(const char *tag, const CHAR16 *p) {
@@ -313,13 +309,12 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     ctx->media.LogicalPartition = FALSE;
     ctx->media.ReadOnly = TRUE;
     ctx->media.BlockSize = 512;
-    ctx->media.LastBlock = ctx->qcow.size / 512 - 1;
+    ctx->media.LastBlock = ctx->qcow->size / 512 - 1;
     ctx->blkio.Revision = EFI_BLOCK_IO_PROTOCOL_REVISION;
     ctx->blkio.Media = &ctx->media;
     ctx->blkio.Reset = blk_reset;
     ctx->blkio.ReadBlocks = blk_read;
     ctx->blkio.WriteBlocks = blk_write;
-    ctx->blkio.Flush = blk_flush;
     ctx->dp.Header.Type = 4; // MEDIA_DEVICE_PATH
     ctx->dp.Header.SubType = 10; // MEDIA_VENDOR_DP
     ctx->dp.Header.Length[0] = sizeof(VENDOR_MEDIA_DP);
