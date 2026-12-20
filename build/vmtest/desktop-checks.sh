@@ -28,6 +28,8 @@ chmod +x /tmp/kx/init
 (cd /tmp/kx && find . | cpio -o -H newc 2>/dev/null | gzip -9) > /tmp/kexec-initramfs.gz
 kb=$(ls /boot/vmlinuz* | head -1)
 echo "kernel: $kb"
+echo "lockdown: $(cat /sys/kernel/security/lockdown 2>&1)"
+echo "kexec_load_disabled: $(cat /proc/sys/kernel/kexec_load_disabled 2>&1)"
 kexec -l "$kb" --initrd=/tmp/kexec-initramfs.gz --append="console=ttyS0 rdinit=/init panic=-1"
 echo "KEXEC-LOADED"
 kexec -e
