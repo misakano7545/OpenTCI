@@ -382,8 +382,7 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     UINT8 *lbuf = NULL;
     UINT64 lsize = 0;
     if (!fat_load_file(&fat, loader_path, &lbuf, &lsize) || !lbuf) { fail("guest loader not found"); return EFI_LOAD_ERROR; }
-    serial_puts("OTCIBOOT-FAT-OK
-");
+    serial_puts("OTCIBOOT-FAT-OK\n");
 
     EFI_DEVICE_PATH_PROTOCOL *file_dp = FileDevicePath(li->DeviceHandle, loader_path);
     EFI_HANDLE child = NULL;
