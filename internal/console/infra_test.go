@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/misakano7545/OpenTCI/internal/transfer"
 	"github.com/misakano7545/OpenTCI/internal/tunnel"
 )
@@ -229,4 +231,69 @@ func TestConsoleDistributeRealCopy(t *testing.T) {
 func resultJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestConsoleDeviceSignalPool(t *testing.T) {
+	// Fake terminal: answers every command with a fixed result.
+	var conns int32
+	var got atomic.Int32
+	up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		atomic.AddInt32(&conns, 1)
+		for {
+			var req map[string]any
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			got.Add(1)
+			_ = conn.WriteJSON(map[string]any{"id": req["id"], "code": 0, "message": "ok", "result": map[string]any{"method": req["method"], "accepted": true}})
+		}
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	t.Setenv("OTCI_DEVICE_SIGNAL_PORT", port)
+
+	_, c := newTestServer(t)
+	// 127.0.0.1 is treated as live in the API (not the server's own ip list here) — register it.
+	code, m := c.do("POST", "/device/register", map[string]any{"mac": "AA:BB:CC:DD:EE:77", "ip": "127.0.0.1", "name": "终端-信号", "online": true}, nil)
+	if code != 200 {
+		t.Fatalf("register: %d %v", code, m)
+	}
+	cmd := map[string]any{"devices": []map[string]any{{"mac": "AA:BB:CC:DD:EE:77"}}, "command": map[string]any{"type": "reboot", "params": map[string]any{"force": true}}}
+	code, m = c.do("POST", "/api/devices/command", cmd, nil)
+	if code != 200 {
+		t.Fatalf("command: %d %v", code, m)
+	}
+	res := dataOf(m)["results"].([]any)[0].(map[string]any)
+	if res["delivered"] != true || res["success"] != true || res["method"] != "method.device.reboot" {
+		t.Fatalf("first command result = %v", res)
+	}
+	if result, _ := res["result"].(map[string]any); result["accepted"] != true {
+		t.Fatalf("terminal result missing: %v", res)
+	}
+	// Second command reuses the same persistent link.
+	code, m = c.do("POST", "/api/devices/command", cmd, nil)
+	if code != 200 || dataOf(m)["results"].([]any)[0].(map[string]any)["delivered"] != true {
+		t.Fatalf("second command: %d %v", code, m)
+	}
+	if n := atomic.LoadInt32(&conns); n != 1 {
+		t.Fatalf("expected 1 persistent connection, got %d", n)
+	}
+	if n := got.Load(); n != 2 {
+		t.Fatalf("terminal received %d commands, want 2", n)
+	}
+	// Unknown device is reported per target.
+	code, m = c.do("POST", "/api/devices/command", map[string]any{"devices": []string{"FF:FF:FF:FF:FF:FF"}, "command": map[string]any{"type": "shutdown"}}, nil)
+	if code != 200 {
+		t.Fatalf("unknown device: %d %v", code, m)
+	}
+	first := dataOf(m)["results"].([]any)[0].(map[string]any)
+	if first["success"] != false {
+		t.Fatalf("unknown device result = %v", first)
+	}
 }

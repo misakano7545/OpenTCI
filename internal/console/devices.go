@@ -410,11 +410,39 @@ func (s *Server) hDevicesCommand(w http.ResponseWriter, r *http.Request, c *Ctx)
 			continue
 		}
 		taskID := common.RandomID(8)
-		if ctype == "wakeup" {
+		method := deviceMethodFor(ctype)
+		entry := map[string]any{"mac": found.MAC, "ip": found.IP, "success": true, "taskId": taskID, "method": method}
+		switch {
+		case ctype == "wakeup":
 			sendWOL(found.MAC)
+			entry["delivered"] = true
+		case method != "" && found.IP != "":
+			p, _ := params.(map[string]any)
+			if p == nil {
+				p = map[string]any{}
+			}
+			rep, err := s.devices.get(s.signalAddr(found.IP)).call(r.Context(), method, p, s.cfg.SignKey)
+			if err != nil {
+				entry["success"] = false
+				entry["delivered"] = false
+				entry["message"] = err.Error()
+			} else {
+				entry["delivered"] = true
+				entry["result"] = rep.Result
+			}
+		case method == "":
+			entry["delivered"] = false
+			entry["message"] = "无可用终端方法"
+		default:
+			entry["delivered"] = false
+			entry["message"] = "设备缺少 IP"
 		}
-		s.writeAudit(c, "command", ctype, fmt.Sprintf("向 %s 下发 %s", found.MAC, ctype), "success")
-		results = append(results, map[string]any{"mac": found.MAC, "ip": found.IP, "success": true, "taskId": taskID})
+		status := "success"
+		if delivered, _ := entry["delivered"].(bool); !delivered {
+			status = "failed"
+		}
+		s.writeAudit(c, "command", ctype, fmt.Sprintf("向 %s 下发 %s", found.MAC, ctype), status)
+		results = append(results, entry)
 	}
 	if len(targets) == 0 {
 		// Allow a single device shape at the top level.

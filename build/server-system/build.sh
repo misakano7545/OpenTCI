@@ -28,6 +28,21 @@ cleanup_rootfs_mounts "$rootfs"
 
 install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network
 
+# k3s binary is hosted by the image so the upgrader can import images and
+# restart the cluster service on real hardware.
+k3s_version="${OTCI_K3S_VERSION:-v1.30.4+k3s1}"
+k3s_url_version="${k3s_version//+/%2B}"
+log "installing k3s $k3s_version"
+curl -fsSL -o "$rootfs/usr/local/bin/k3s" "https://github.com/k3s-io/k3s/releases/download/${k3s_url_version}/k3s"
+curl -fsSL -o "$BUILD_CACHE/k3s.sha256sum" "https://github.com/k3s-io/k3s/releases/download/${k3s_url_version}/sha256sum-amd64.txt"
+k3s_sum="$(awk '$2 == "k3s" {print $1}' "$BUILD_CACHE/k3s.sha256sum")"
+[ -n "$k3s_sum" ] || die "cannot find k3s checksum in sha256sum-amd64.txt"
+echo "$k3s_sum  $rootfs/usr/local/bin/k3s" | sha256sum -c - >/dev/null || die "k3s checksum mismatch"
+chmod 0755 "$rootfs/usr/local/bin/k3s"
+ln -sf k3s "$rootfs/usr/local/bin/kubectl"
+ln -sf k3s "$rootfs/usr/local/bin/ctr"
+ln -sf k3s "$rootfs/usr/local/bin/crictl"
+
 # Overlay configs, init scripts and helper programs.
 cp -a build/server-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* 2>/dev/null || true
@@ -63,7 +78,7 @@ for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom; 
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/boot/$svc"
     fi
 done
-for svc in otci-firstboot otci-imgservice otci-upgrader otci-console; do
+for svc in otci-firstboot otci-imgservice otci-upgrader otci-console k3s; do
     enable_service "$rootfs" "$svc" default
 done
 
@@ -78,9 +93,6 @@ auto eth0
 iface eth0 inet dhcp
 EOF
 
-# Rootfs tarball for direct use / inspection.
-pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
-
 # Bootable live ISO: full rootfs is packed into the initramfs.
 kernel="$(find "$rootfs/boot" -maxdepth 1 -name 'vmlinuz*' | head -1)"
 [ -n "$kernel" ] || die "kernel not found in rootfs/boot"
@@ -90,6 +102,22 @@ mkdir -p "$iso_dir/boot"
 cp "$kernel" "$iso_dir/boot/vmlinuz"
 pack_initramfs "$rootfs" "$iso_dir/boot/initrd.gz"
 cmdline="rdinit=/sbin/init console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
+
+# PXE boot files shipped inside the server image (console serves them via TFTP/HTTP).
+pxe_root="$rootfs/data/console/pxe/tftp-root"
+mkdir -p "$pxe_root"
+cp "$kernel" "$pxe_root/vmlinuz"
+cp "$iso_dir/boot/initrd.gz" "$pxe_root/initrd.gz"
+cat > "$pxe_root/grub.cfg" <<EOF
+set timeout=3
+menuentry "OpenTCI Server System $VERSION (PXE)" {
+    linux /vmlinuz $cmdline
+    initrd /initrd.gz
+}
+EOF
+
+# Rootfs tarball for direct use / inspection.
+pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "OpenTCI Server System $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "server system artifacts written to $OUT_DIR"

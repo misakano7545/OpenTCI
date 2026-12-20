@@ -28,6 +28,7 @@
 | DHCP / TFTP / PXE | `internal/pxe`：DHCPv4 地址池与租约（DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/INFORM、PXE 66/67 选项、广播/单播/中继回复）；TFTP RRQ、blksize/tsize 协商、路径越界拒绝；控制台 `/api/dhcp/start|end`、`/api/pxe/start|stop` 真实监听 67/69/18923（可覆盖） | `internal/pxe/pxe_test.go`、`internal/console/infra_test.go` |
 | 反向隧道 / 云端 SSE | `internal/tunnel`：WebSocket 客户端（注册、流复用、自动重连）与中继服务端（`/tunnel`、`/relay/{clientId}/{tunnel}/...` HTTP 反代）；`/api/frpc/start|stop`、`/api/cloud-sse/status|connect|sync` 接入真实连接与 SSE 订阅 | `internal/tunnel/tunnel_test.go`、`internal/console/infra_test.go` |
 | 同传 / P2P | `internal/transfer`：UDP 组播/单播分块同传 + SHA-256 校验；HTTP 分片 P2P（manifest、逐块校验、坏源切换、整文件校验）；`/api/celink/start|speed|end` 真实发送并统计速率；镜像下发任务在源文件与目标目录确定时执行真实复制与校验 | `internal/transfer/transfer_test.go`、`internal/console/infra_test.go` |
+| 终端指令下发 | 控制台维护到终端 `:12377/signal` 的持久 WebSocket 连接池（按设备 IP，断线自动重连）；`/api/devices/command` 同步等待终端应答并回传 `delivered`/`result` | `internal/console/infra_test.go`（持久连接、应答透传） |
 | k3s 真实激活 | 升级服务 `OTCI_UPG_EXECUTION=1`：写入 deployment 清单、复制 image.tar（存在 k3s 时 `k3s ctr images import`）、`rc-service k3s restart` / `systemctl restart k3s` / `OTCI_K3S_RESTART_CMD`、轮询 `OTCI_UPG_HEALTH_URL`；失败不改安装状态，回滚重新激活并体检 | `internal/upgrader/upgrader_test.go`（执行/健康/回滚） |
 | EFI 变量与差分还原 | GuestTool 读写 `/sys/firmware/efi/efivars/<Name>-<GUID>`（属性位 + 数据，目录可用 `OTCI_GT_EFIVARS_DIR` 覆盖），不可写时回退 JSON 镜像；`method.device.restore` 在 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 时删除 `*.diff`/`*.delta`/`diff_*`；`restore-apply` 与桌面 `boot-prepare.sh` 清除 pending reset 并清理差分 | `internal/guesttool/guesttool_test.go` |
 
@@ -35,15 +36,14 @@
 
 | 能力 | 当前实现 | 说明 |
 |---|---|---|
-| 终端指令下发 | 控制台校验签名、记录审计并返回 taskId；不维持到终端的常驻 WS 连接池 | 需要在控制台加 WS 广播客户端池；GuestTool 侧 `:12377/signal` 已就绪 |
-| PXE 引导文件 | TFTP/HTTP 根为空目录，由运维放入内核/initrd/GRUB 文件 | 引导文件属于部署内容，不随代码生成 |
-| 服务器 k3s 二进制与容器运行时 | Alpine 镜像未内置 k3s 与镜像仓库，`k3s ctr images import` 仅在检测到 `k3s` 时执行 | 需在服务器系统上安装 k3s 并让 `OTCI_K3S_BIN` 可执行 |
+| PXE 引导文件 | 服务器镜像预置 `vmlinuz`/`initrd.gz`/`grub.cfg` 到 `/data/console/pxe/tftp-root`；GRUB EFI 引导程序本身由网卡/PXE 固件提供 | 无 |
+| 服务器 k3s | 服务器镜像内置 k3s 二进制（`OTCI_K3S_VERSION`，sha256 校验）与 OpenRC 单元 `k3s` | 容器镜像仓库与运行时由 k3s 自带 containerd 提供 |
 | 启动差分还原的真实分区布局 | 删除数据盘顶层差分文件；不做分区扩容/镜像写回 | 真机分区脚本（qemu-img/nbd 写回）仍属部署定制 |
 | 控制台默认激活 | 本地激活码由 `OpenTCI:` + 网卡 MAC 独立派生；托管模式默认已激活 | 替换为实际授权系统 |
 
 ## 4. 未在本机验证的部分
 
-- Alpine 系统镜像构建脚本已在 GitHub Actions 中完整执行并产出 ISO（服务器 151 MB、云桌面 223 MB），但未在本机 Docker 中运行。
+- Alpine 系统镜像在 GitHub Actions 的 Ubuntu runner 上直接 chroot 构建（不使用容器），产出服务器与云桌面 ISO。
 - 真实 QEMU 开机、VNC 画面输出、GRUB 引导、真实固件环境下的 efivarfs 写入与主机含多网卡/路由的 DHCP 广播未做真机试运行。
 - 真实 k3s 集群上的 `rc-service k3s restart` 与镜像导入未实测（测试用假的 restart 命令与本地健康端点覆盖流程）。
 - 未与原始客户端/固件做线级互操作测试；协议方法名、路径与字段按清单实现，算法与默认值属于独立实现。

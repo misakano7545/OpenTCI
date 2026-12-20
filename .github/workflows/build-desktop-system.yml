@@ -57,15 +57,15 @@ jobs:
             *) ver=2.6.1 ;;
           esac
           echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
+      - name: Install image build tools (host, no container)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils
       - name: Build Alpine-based desktop system ISO
         run: |
           set -euo pipefail
-          docker run --rm --privileged \
-            -v "$PWD:/work" -w /work \
-            -e OTCI_VERSION \
-            -e BIN_DIR=/work/dist/linux-amd64 \
-            -e OUT_DIR=/work/dist/desktop \
-            alpine:3.22 /bin/sh -c "apk add --no-cache bash && bash build/desktop-system/build.sh"
+          sudo -E env OTCI_VERSION="$OTCI_VERSION" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/desktop" bash build/desktop-system/build.sh
+          sudo chown -R "$(id -u):$(id -g)" dist
       - uses: actions/upload-artifact@v4
         with:
           name: opentci-desktop-system

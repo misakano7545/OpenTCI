@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+name="k3s"
+description="Lightweight Kubernetes"
+
+command="/usr/local/bin/k3s"
+command_args="server --disable traefik --disable servicelb --tls-san 127.0.0.1 --node-name edge-node"
+command_background="yes"
+pidfile="/run/k3s.pid"
+output_log="/var/log/k3s.log"
+error_log="/var/log/k3s.log"
+
+depend() {
+    need net
+    after firewall otci-firstboot
+}

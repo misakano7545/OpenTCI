@@ -127,7 +127,7 @@ otci-guesttool bootmode --bootenv 1 --guest-status 0 --pending-reset
 镜像组成：
 
 - 基础：Alpine minirootfs（`latest-stable`）+ `linux-virt` 内核 + OpenRC。
-- 服务器系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img util-linux e2fsprogs dosfstools parted shadow openssh openssl`；可选 `ovmf samba nbd`。
+- 服务器系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img util-linux e2fsprogs dosfstools parted shadow openssh openssl`；可选 `ovmf samba nbd`。另内置 `k3s` 二进制（`OTCI_K3S_VERSION` 默认 `v1.30.4+k3s1`，带 sha256 校验与 `kubectl`/`ctr`/`crictl` 软链）和 OpenRC 单元 `k3s`；PXE 引导文件（`vmlinuz`、`initrd.gz`、`grub.cfg`）预置在镜像的 `/data/console/pxe/tftp-root/`，控制台启动 PXE 后即可直接 TFTP 提供。
 - 云桌面系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img e2fsprogs dosfstools parted ntfs-3g shadow xorg-server xinit x11vnc openbox xterm`；可选 `nbd ovmf xf86-video-* dbus`。
 - 引导方式：完整 rootfs 打包进 initramfs（`rdinit=/sbin/init`），GRUB 生成可引导 ISO；桌面 ISO 内核参数带 `bootenv=1`，可通过 GRUB 菜单改为 `2`（升级）/`3`（安装）/`7`（还原）。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
@@ -140,11 +140,11 @@ otci-network apply --method static --nic eth0 --address 192.168.10.20 --prefix 2
 otci-network status
 ```
 
-本地校验（需安装 Docker 并启动）：
+本地校验（Linux 主机、root、无需容器，直接在宿主 chroot 构建）：
 
 ```bash
-docker run --rm --privileged -v "$PWD:/work" -w /work alpine:3.22 \
-  /bin/sh -c "apk add --no-cache bash && bash build/server-system/build.sh"
+sudo apt-get install -y grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio xz-utils
+sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 ```
 
 ## GitHub Actions
@@ -175,6 +175,7 @@ docker run --rm --privileged -v "$PWD:/work" -w /work alpine:3.22 \
 - **反向隧道 / 云端 SSE**：`internal/tunnel` 实现 WebSocket 反向隧道客户端与中继服务端（`/tunnel` 注册、`/relay/{clientId}/{tunnel}/...` 反向代理）。`POST /api/frpc/start` 建立连接（JSON 或 `OTCI_CLOUD_*` 配置），`GET /api/cloud-sse/status` 返回真实连接状态，`POST /api/cloud-sse/connect` 在配置 `OTCI_CLOUD_EVENT_URL` 时订阅云端 SSE 并广播到控制台事件总线。
 - **同传 / P2P 传输**：`internal/transfer` 提供 UDP 组播/单播同传（`SendFile`/`Listen`，分块包 + SHA-256 校验）与 HTTP 分片 P2P（`BuildManifest`/`Handler`/`Fetch`，逐块校验、坏种子自动换源、整文件校验）。`POST /api/celink/start` 带 `path` 时真实发送，`/api/celink/speed` 返回实时速率；`/api/image/task/distribute/start` 在源文件存在且配置 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时执行真实文件复制与校验。
 - **k3s 真实激活**：升级服务在 `OTCI_UPG_EXECUTION=1` 时将 `deployment.yaml` 写入 `OTCI_UPG_MANIFEST_PATH`、把 `image.tar` 复制到 `OTCI_UPG_IMAGES_DIR`（存在 `k3s` 时执行 `k3s ctr images import`）、通过 `rc-service k3s restart` / `systemctl restart k3s`（或 `OTCI_K3S_RESTART_CMD`）重启，并轮询 `OTCI_UPG_HEALTH_URL`（默认 `http://127.0.0.1:60088/hello`）确认健康；失败则任务失败且不切换版本，回滚同样重新激活并做健康检查。服务器系统 OpenRC 单元已设置上述变量。
+- **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。
 
 ## 安全说明
 

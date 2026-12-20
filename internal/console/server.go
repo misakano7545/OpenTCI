@@ -191,6 +191,7 @@ type Server struct {
 	eventMu     sync.Mutex
 
 	httpClient *http.Client
+	devices    *devicePool
 }
 
 type celinkState struct {
@@ -248,6 +249,7 @@ func New(cfg Config) (*Server, error) {
 		plans:       map[string]map[string]any{},
 		transfers:   map[string]int64{},
 		eventBroker: map[chan string]struct{}{},
+		devices:     &devicePool{},
 		httpClient:  &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}},
 	}
 	s.registerAll()
@@ -268,7 +270,12 @@ func (s *Server) DB() *sql.DB { return s.db }
 func (s *Server) Config() Config { return s.cfg }
 
 // Close releases resources.
-func (s *Server) Close() error { return s.db.Close() }
+func (s *Server) Close() error {
+	if s.devices != nil {
+		s.devices.closeAll()
+	}
+	return s.db.Close()
+}
 
 func (s *Server) handle(method, path string, h Handler) {
 	key := strings.ToUpper(method) + " " + path

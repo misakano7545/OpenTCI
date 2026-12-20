@@ -11,10 +11,13 @@ log() { printf '\033[1;34m[otci-build]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31m[otci-build]\033[0m %s\n' "$*" >&2; exit 1; }
 
 ensure_build_tools() {
-    if ! command -v apk >/dev/null 2>&1; then
-        die "this build script must run inside an Alpine Linux container"
+    if command -v apk >/dev/null 2>&1; then
+        apk add --no-cache bash curl ca-certificates tar xz grub grub-efi xorriso mtools dosfstools cpio gzip coreutils >/dev/null
+    elif command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils >/dev/null
+    else
+        die "needs Alpine (apk) or Debian/Ubuntu (apt-get) build host, running as root"
     fi
-    apk add --no-cache bash curl ca-certificates tar xz grub grub-efi xorriso mtools dosfstools cpio gzip coreutils >/dev/null
 }
 
 fetch_minirootfs() {
