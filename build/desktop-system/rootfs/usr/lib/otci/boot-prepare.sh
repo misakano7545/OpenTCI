@@ -31,8 +31,20 @@ printf '%s\n' "$bootenv" > /run/otci/bootenv
 
 # Apply a pending restore: drop delta files and clear the request flag.
 if [ -f /cow/.tci_pending_reset ]; then
-    find /mnt/disk -maxdepth 1 -type f \( -name '*.diff' -o -name '*.delta' -o -name 'diff_*' \) -delete 2>/dev/null || true
+    find /mnt/disk -maxdepth 1 -type f \( -name '*.diff' -o -name '*.diff.qcow2' -o -name '*.delta' -o -name 'diff_*' \) -delete 2>/dev/null || true
     rm -f /cow/.tci_pending_reset
+fi
+
+# TCI virtual disk: map the first QCOW2 guest image to /dev/mapper/swsd_nvme.
+if [ -x /usr/local/bin/otci-tci ]; then
+    for img in /mnt/disk/*.qcow2; do
+        case "$img" in
+            *.diff.qcow2) continue ;;
+        esac
+        [ -f "$img" ] || continue
+        /usr/local/bin/otci-tci attach "$img" > /run/otci/tci-disk.json 2>/dev/null || true
+        break
+    done
 fi
 
 # Device name stored on the data disk, when present.

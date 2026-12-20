@@ -1,0 +1,109 @@
+package tcidrive
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestAttachRestoreDetachBoot(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "win11.qcow2")
+	if err := os.WriteFile(base, []byte("qcow2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sysBlock := filepath.Join(dir, "sysblock")
+	if err := os.MkdirAll(filepath.Join(sysBlock, "nbd0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sysBlock, "nbd0", "size"), []byte("204800\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	cfg := DefaultConfig()
+	cfg.SysBlockDir = sysBlock
+	cfg.NBDDevice = "/dev/nbd0"
+	cfg.Run = func(name string, args ...string) error {
+		calls = append(calls, append([]string{name}, args...))
+		if name == "qemu-img" && len(args) > 0 && args[0] == "create" {
+			return os.WriteFile(args[len(args)-1], []byte("diff"), 0o644)
+		}
+		return nil
+	}
+
+	dev, err := cfg.Attach(base)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	if dev != "/dev/mapper/swsd_nvme" {
+		t.Fatalf("device = %q", dev)
+	}
+	diff := DiffPath(base)
+	if diff != filepath.Join(dir, "win11.diff.qcow2") {
+		t.Fatalf("diff path = %q", diff)
+	}
+	if _, err := os.Stat(diff); err != nil {
+		t.Fatalf("diff not created: %v", err)
+	}
+	want := [][]string{
+		{"qemu-img", "create", "-f", "qcow2", "-b", base, "-F", "qcow2", diff},
+		{"modprobe", "nbd", "max_part=8"},
+		{"qemu-nbd", "--format=qcow2", "--connect=/dev/nbd0", diff},
+		{"dmsetup", "create", "swsd_nvme", "--table", "0 204800 linear /dev/nbd0 0"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("commands:\n got %v\nwant %v", calls, want)
+	}
+
+	// Second attach reuses the existing overlay (no new qemu-img create).
+	calls = nil
+	if _, err := cfg.Attach(base); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls {
+		if c[0] == "qemu-img" {
+			t.Fatalf("overlay recreated: %v", calls)
+		}
+	}
+
+	// Restore removes the overlay.
+	removed, err := cfg.Restore(base)
+	if err != nil || !removed {
+		t.Fatalf("Restore = %v %v", removed, err)
+	}
+	if _, err := os.Stat(diff); !os.IsNotExist(err) {
+		t.Fatalf("diff still present")
+	}
+	if removed, _ := cfg.Restore(base); removed {
+		t.Fatal("second restore should be a no-op")
+	}
+
+	calls = nil
+	if err := cfg.Detach(); err != nil {
+		t.Fatal(err)
+	}
+	if calls[0][0] != "dmsetup" || calls[1][0] != "qemu-nbd" || calls[1][1] != "--disconnect" {
+		t.Fatalf("detach commands = %v", calls)
+	}
+
+	calls = nil
+	if err := cfg.BootTransparent(dev, "/boot/vmlinuz", "/boot/initrd", "quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if calls[0][0] != "kexec" || calls[0][1] != "-l" || !strings.Contains(strings.Join(calls[0], " "), "--append=root=/dev/mapper/swsd_nvme quiet") {
+		t.Fatalf("kexec load = %v", calls[0])
+	}
+	if calls[1][0] != "kexec" || calls[1][1] != "-e" {
+		t.Fatalf("kexec -e missing: %v", calls[1])
+	}
+}
+
+func TestPrepareMissingBase(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Run = func(name string, args ...string) error { return nil }
+	if _, err := cfg.Prepare(filepath.Join(t.TempDir(), "none.qcow2")); err == nil {
+		t.Fatal("expected error for missing base image")
+	}
+}

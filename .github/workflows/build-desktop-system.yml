@@ -43,7 +43,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Test Go packages
-        run: go test ./internal/guesttool/... ./internal/common/... -count=1
+        run: go test ./internal/guesttool/... ./internal/tcidrive/... ./internal/common/... -count=1
       - name: Build Linux amd64 desktop binaries
         env:
           CGO_ENABLED: '0'
@@ -53,6 +53,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist/linux-amd64
           go build -trimpath -ldflags "-s -w" -o dist/linux-amd64/otci-guesttool ./cmd/otci-guesttool
+          go build -trimpath -ldflags "-s -w" -o dist/linux-amd64/otci-tci ./cmd/otci-tci
           ls -l dist/linux-amd64
       - name: Resolve image version
         run: |

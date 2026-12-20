@@ -1,0 +1,25 @@
+# TCI 术语与实现对照
+
+## 定义（TCI，Transparent Computing Infrastructure，透明计算基础设施）
+
+- **不是虚拟化**：TCI 没有 Hypervisor，桌面镜像直接运行在终端硬件上，因此终端 CPU 不需要虚拟化能力，外设兼容性与性能接近裸机，可利旧 PC。
+- **与 VDI / IDV 的区别**：VDI 集中存储集中运算；IDV 集中存储、终端本地虚拟机运行（有虚拟化层）；TCI 集中存储、终端本地直接运行。
+- **两大核心技术**：
+  1. **镜像引导技术**
+     - UEFI 引导方式：终端重启经固件引导程序加载配置后启动 TCI 镜像；支持任意 64 位 Guest OS，支持 Intel/AMD。
+     - 透明计算引导方式：通过定制 Loader（内核切换模拟构造 BIOS 环境）在不重启终端的情况下从 Host OS 直接启动 Guest OS；仅支持 Intel x86（奔腾、酷睿 6 代及以上）。
+  2. **虚拟硬盘驱动**：在 OS 内实现 QCOW2 磁盘格式驱动，直接使用 QCOW2 文件作为系统盘；支持基于 QCOW2 的差分管理与差分还原，快速恢复基础环境。
+- **数据分区**：采用 ext4，降低异常断电对镜像文件的损坏。
+
+## 本仓库对应实现
+
+| TCI 概念 | OpenTCI 实现 |
+|---|---|
+| 虚拟硬盘驱动（QCOW2） | `internal/tcidrive` / `otci-tci`：`qemu-img create -f qcow2 -b base -F qcow2 <base>.diff.qcow2` 建立差分；`qemu-nbd --connect=/dev/nbd0` 暴露基础镜像+差分；`dmsetup create swsd_nvme --table "0 <扇区> linear /dev/nbd0 0"` 得到 `/dev/mapper/swsd_nvme` |
+| 差分还原 | `otci-tci restore <base.qcow2>` 删除 `.diff.qcow2`；GuestTool `method.device.restore` 与桌面 `boot-prepare.sh` 也会清理差分并清除 pending reset 标记 |
+| 透明计算引导（不重启） | `otci-tci boot --kernel <vmlinuz> [--initrd <initrd>] <base.qcow2>`：先挂载虚拟盘，再 `kexec -l ... --append="root=/dev/mapper/swsd_nvme ..."` + `kexec -e` 直接切入 Guest 内核 |
+| UEFI 引导方式 | 桌面 ISO 保留 GRUB/UEFI 引导与 `bootenv` 选择（`1` 正常 / `2` 升级 / `3` 安装 / `7` 还原）；由固件直接引导 QCOW2 Guest 的系统盘路径需终端侧 EFI 块设备支持，当前未内置 |
+| 数据分区 ext4 | 桌面镜像默认数据目录 `/mnt/disk` 由 ext4 分区承载（部署时挂载），差分文件写在该分区 |
+| 终端侧管理 | `otci-guesttool`（`:12377` 信令、`:39601` 本地 API、`:39602` Ability）负责镜像枚举、切换镜像、还原、硬件信息上报 |
+
+限制与本文一致：透明计算引导（kexec）要求终端内核支持 `kexec_load`/`kexec_file_load`，且 Guest 内核/initrd 需由外部提供；UEFI 引导方式才可支持任意 64 位 Guest OS。

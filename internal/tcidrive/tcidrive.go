@@ -1,0 +1,144 @@
+// Package tcidrive exposes a QCOW2 base image with a differential overlay as
+// a block device (qemu-nbd + device-mapper) and boots into the guest kernel
+// without a firmware reboot (kexec), i.e. the TCI transparent-computing path.
+package tcidrive
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds binary paths and device names.
+type Config struct {
+	NBDDevice   string
+	MapperName  string
+	NbdBin      string
+	QemuImgBin  string
+	DmSetupBin  string
+	KexecBin    string
+	ModprobeBin string
+	SysBlockDir string
+	// Run is a test seam; nil means execute the real binary.
+	Run func(name string, args ...string) error
+}
+
+// DefaultConfig uses the paths shipped in the desktop image.
+func DefaultConfig() Config {
+	return Config{
+		NBDDevice: "/dev/nbd0", MapperName: "swsd_nvme",
+		NbdBin: "qemu-nbd", QemuImgBin: "qemu-img", DmSetupBin: "dmsetup",
+		KexecBin: "kexec", ModprobeBin: "modprobe", SysBlockDir: "/sys/block",
+	}
+}
+
+func (c Config) run(name string, args ...string) error {
+	if c.Run != nil {
+		return c.Run(name, args...)
+	}
+	cmd := exec.Command(name, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// DiffPath returns the overlay file backing the base image.
+func DiffPath(base string) string {
+	return strings.TrimSuffix(base, ".qcow2") + ".diff.qcow2"
+}
+
+// Device returns the mapped block device path.
+func (c Config) Device() string { return "/dev/mapper/" + c.MapperName }
+
+// Prepare creates the differential overlay when it does not exist yet.
+func (c Config) Prepare(base string) (string, error) {
+	diff := DiffPath(base)
+	if _, err := os.Stat(diff); err == nil {
+		return diff, nil
+	}
+	if _, err := os.Stat(base); err != nil {
+		return "", fmt.Errorf("基础镜像不存在: %s", base)
+	}
+	if err := c.run(c.QemuImgBin, "create", "-f", "qcow2", "-b", base, "-F", "qcow2", diff); err != nil {
+		return "", err
+	}
+	return diff, nil
+}
+
+// Attach exposes base (+ overlay) as the device-mapper device.
+func (c Config) Attach(base string) (string, error) {
+	diff, err := c.Prepare(base)
+	if err != nil {
+		return "", err
+	}
+	_ = c.run(c.ModprobeBin, "nbd", "max_part=8")
+	if err := c.run(c.NbdBin, "--format=qcow2", "--connect="+c.NBDDevice, diff); err != nil {
+		return "", err
+	}
+	sizePath := filepath.Join(c.SysBlockDir, filepath.Base(c.NBDDevice), "size")
+	var sectors int64
+	for i := 0; i < 30; i++ {
+		if b, err := os.ReadFile(sizePath); err == nil {
+			if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n > 0 {
+				sectors = n
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if sectors == 0 {
+		return "", fmt.Errorf("无法读取 %s 大小", c.NBDDevice)
+	}
+	table := fmt.Sprintf("0 %d linear %s 0", sectors, c.NBDDevice)
+	if err := c.run(c.DmSetupBin, "create", c.MapperName, "--table", table); err != nil {
+		return "", err
+	}
+	return c.Device(), nil
+}
+
+// Detach removes the mapper device and disconnects the NBD client.
+func (c Config) Detach() error {
+	if err := c.run(c.DmSetupBin, "remove", c.MapperName); err != nil {
+		return err
+	}
+	return c.run(c.NbdBin, "--disconnect", c.NBDDevice)
+}
+
+// Restore drops the differential overlay, returning the disk to the base image.
+func (c Config) Restore(base string) (bool, error) {
+	diff := DiffPath(base)
+	if _, err := os.Stat(diff); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := os.Remove(diff); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// BootTransparent loads the guest kernel and jumps into it without rebooting
+// through the firmware.
+func (c Config) BootTransparent(device, kernel, initrd, extra string) error {
+	appendLine := "root=" + device
+	if extra != "" {
+		appendLine += " " + extra
+	}
+	loadArgs := []string{"-l", kernel}
+	if initrd != "" {
+		loadArgs = append(loadArgs, "--initrd="+initrd)
+	}
+	loadArgs = append(loadArgs, "--append="+appendLine)
+	if err := c.run(c.KexecBin, loadArgs...); err != nil {
+		return err
+	}
+	return c.run(c.KexecBin, "-e")
+}

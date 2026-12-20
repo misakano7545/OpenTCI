@@ -55,7 +55,7 @@ func (a *Agent) removeDiffFiles() (int, error) {
 			continue
 		}
 		n := strings.ToLower(e.Name())
-		if strings.HasSuffix(n, ".diff") || strings.HasSuffix(n, ".delta") || strings.HasPrefix(n, "diff_") {
+		if strings.HasSuffix(n, ".diff") || strings.HasSuffix(n, ".diff.qcow2") || strings.HasSuffix(n, ".delta") || strings.HasPrefix(n, "diff_") {
 			if err := os.Remove(filepath.Join(a.cfg.DiskDir, e.Name())); err == nil {
 				removed++
 			}

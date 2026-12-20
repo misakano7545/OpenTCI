@@ -21,17 +21,18 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
-    qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow \
+    qemu-system-x86_64 qemu-img ovmf device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
 cleanup_rootfs_mounts "$rootfs"
-# QEMU runs the guest images locally on the desktop, so both binaries must exist.
-for bin in qemu-system-x86_64 qemu-img; do
-    [ -x "$rootfs/usr/bin/$bin" ] || die "$bin missing from desktop image"
+# QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
+# virtual disk, kexec switches into the guest kernel without a firmware reboot.
+for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
+    [ -x "$rootfs/usr/bin/$bin" ] || [ -x "$rootfs/usr/sbin/$bin" ] || die "$bin missing from desktop image"
 done
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
-install_binaries "$rootfs" "$BIN_DIR" otci-guesttool
+install_binaries "$rootfs" "$BIN_DIR" otci-guesttool otci-tci
 
 cp -a build/desktop-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true

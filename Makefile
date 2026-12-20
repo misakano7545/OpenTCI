@@ -1,7 +1,7 @@
 GO ?= go
 BIN_DIR ?= dist/bin
 
-.PHONY: all build test vet fmt clean console imgservice upgrader guesttool network
+.PHONY: all build test vet fmt clean console imgservice upgrader guesttool network tci
 
 all: test build
 
@@ -12,6 +12,7 @@ build:
 	$(GO) build -trimpath -o $(BIN_DIR)/otci-upgrader ./cmd/otci-upgrader
 	$(GO) build -trimpath -o $(BIN_DIR)/otci-guesttool ./cmd/otci-guesttool
 	$(GO) build -trimpath -o $(BIN_DIR)/otci-network ./cmd/otci-network
+	$(GO) build -trimpath -o $(BIN_DIR)/otci-tci ./cmd/otci-tci
 
 test:
 	$(GO) test ./... -count=1
@@ -36,6 +37,9 @@ guesttool:
 
 network:
 	$(GO) build -trimpath -o $(BIN_DIR)/otci-network ./cmd/otci-network
+
+tci:
+	$(GO) build -trimpath -o $(BIN_DIR)/otci-tci ./cmd/otci-tci
 
 clean:
 	rm -rf $(BIN_DIR) build/.out
