@@ -33,7 +33,7 @@ bpp = pf[0] // 8
 
 def fb_req():
     # FramebufferUpdateRequest: non-incremental, whole screen, raw
-    s.sendall(struct.pack(">BBHHHH", 0, 0, 0, 0, w, h))
+    s.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, w, h))
 
 # SetEncodings: raw only, then ask for the whole screen once.
 s.sendall(struct.pack(">BBH", 2, 0, 1) + struct.pack(">i", 0))
