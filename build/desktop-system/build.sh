@@ -28,7 +28,11 @@ cleanup_rootfs_mounts "$rootfs"
 # QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
 # virtual disk, kexec switches into the guest kernel without a firmware reboot.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
-    [ -x "$rootfs/usr/bin/$bin" ] || [ -x "$rootfs/usr/sbin/$bin" ] || die "$bin missing from desktop image"
+    found=""
+    for d in /usr/bin /usr/sbin /sbin /bin; do
+        if [ -x "$rootfs/$d/$bin" ]; then found=1; break; fi
+    done
+    [ -n "$found" ] || die "$bin missing from desktop image"
 done
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
