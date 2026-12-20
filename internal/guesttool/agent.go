@@ -31,6 +31,7 @@ type Config struct {
 	SignalAddr         string
 	AbilityAddr        string
 	LocalWSAddr        string
+	FileAddr           string
 	ConsoleURL         string
 	Mode               string
 	SignKey            string
@@ -60,6 +61,7 @@ func DefaultConfig() Config {
 		SignalAddr:         signalAddr,
 		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
 		LocalWSAddr:        common.Env("OTCI_GT_LOCALWS_ADDR", "127.0.0.1:12376"),
+		FileAddr:           common.Env("OTCI_GT_FILE_ADDR", "0.0.0.0:12378"),
 		ConsoleURL:         ResolveConsoleURL(),
 		Mode:               mode,
 		SignKey:            common.Env("OTCI_GT_SIGN_KEY", "opentci-console"),
@@ -77,6 +79,7 @@ type Agent struct {
 	signalSrv  *http.Server
 	abilitySrv *http.Server
 	localWSSrv *http.Server
+	fileSrv    *http.Server
 	mu         sync.Mutex
 	efiCache   map[string]string
 	startedAt  time.Time
@@ -373,7 +376,8 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 	case "method.device.set.hide.drive", "method.device.set.screen.resolution", "method.device.set.screen.sign",
 		"method.device.status.monitor", "method.device.openUrl", "method.device.handup",
 		"method.device.save.admin.pwd", "method.device.save.device.code", "method.feature.lockDevice",
-		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current":
+		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current",
+		"method.system.switchOS":
 		_ = a.writeState("last-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true, "simulated": !a.cfg.AllowSystemActions}, nil
 	case "method.imageImport.listUDiskImages":
@@ -408,6 +412,37 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 	case "method.common.onWebReady", "method.common.toast.push", "method.common.uninstallguesttool",
 		"method.bindInfo.get", "method.command.istci", "method.common.softversion", "method.device.status.monitor.report":
 		return map[string]any{"success": true, "isTci": true, "version": a.cfg.Version, "bindInfo": map[string]any{}}, nil
+	case "PCActive.GetIsActive":
+		// OpenTCI is free: every feature is open, permanently active.
+		return map[string]any{"IsActive": true, "activeStyle": 2, "curTimestamp": time.Now().Unix(), "expireTime": 0}, nil
+	case "method.sysInfo":
+		return a.sysInfo(), nil
+	case "method.restoreMode.get":
+		return a.restoreMode(), nil
+	case "method.device.get.bootMode":
+		return a.bootModeConfig(), nil
+	case "method.system.getNetworkConfig":
+		return map[string]any{"androidNetcard": "", "default": 0, "nics": a.nics()}, nil
+	case "method.system.networkState":
+		return a.networkState(), nil
+	case "method.property.config.get":
+		return a.propertyConfig(common.Str(params, "key")), nil
+	case "method.property.config.set", "method.property.config.batch.set":
+		return a.setPropertyConfig(params), nil
+	case "method.property.config.clear":
+		_ = os.Remove(a.statePath("property.json"))
+		return map[string]any{"success": true}, nil
+	case "method.image.load":
+		res, err := a.switchImage(params)
+		if err != nil {
+			return nil, err
+		}
+		// Next boot switches into the selected guest image.
+		_ = a.setEfiVar("BootGuestOS", "1")
+		return res, nil
+	case "method.imageImport.diskSpace":
+		total := diskTotal(a.cfg.DiskDir)
+		return map[string]any{"size": total, "usedSize": total - diskFree(a.cfg.DiskDir)}, nil
 	}
 	if strings.HasPrefix(method, "method.") {
 		// Compatibility fallback: record the call so the console can observe delivery.
@@ -731,6 +766,14 @@ func (a *Agent) Start(ctx context.Context) error {
 		abilityLn.Close()
 		return fmt.Errorf("local ws listen: %w", err)
 	}
+	fileLn, err := net.Listen("tcp", a.cfg.FileAddr)
+	if err != nil {
+		httpLn.Close()
+		sigLn.Close()
+		abilityLn.Close()
+		localLn.Close()
+		return fmt.Errorf("file server listen: %w", err)
+	}
 	sigMux := http.NewServeMux()
 	sigMux.HandleFunc("/signal", a.signalHandler)
 	sigMux.HandleFunc("/super_connect", a.superConnectHandler)
@@ -740,6 +783,8 @@ func (a *Agent) Start(ctx context.Context) error {
 	a.signalSrv = &http.Server{Handler: sigMux}
 	a.abilitySrv = &http.Server{Handler: a.abilityMux()}
 	a.localWSSrv = &http.Server{Handler: localMux}
+	// Image file HTTP directory on 12378, matching the installed desktop's observed port map.
+	a.fileSrv = &http.Server{Handler: http.FileServer(http.Dir(a.cfg.DiskDir))}
 	_ = os.WriteFile("/run/otci/ability.port", []byte(strings.TrimPrefix(a.cfg.AbilityAddr, "127.0.0.1:")), 0o644)
 	// Publish a small discovery file for local UI clients.
 	_ = common.AtomicWriteFile(filepath.Join(a.cfg.DataDir, "ability.json"), mustJSON(map[string]any{"addr": a.cfg.AbilityAddr, "http": a.cfg.HTTPAddr, "signal": a.cfg.SignalAddr}), 0o644)
@@ -765,7 +810,12 @@ func (a *Agent) Start(ctx context.Context) error {
 			errCh <- err
 		}
 	}()
-	log.Printf("OpenTCI guest agent %s (%s): http=%s signal=%s localws=%s ability=%s console=%q data=%s", a.cfg.Version, a.mode(), a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.LocalWSAddr, a.cfg.AbilityAddr, a.cfg.ConsoleURL, a.cfg.DataDir)
+	go func() {
+		if err := a.fileSrv.Serve(fileLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	log.Printf("OpenTCI guest agent %s (%s): http=%s signal=%s localws=%s ability=%s files=%s console=%q data=%s", a.cfg.Version, a.mode(), a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.LocalWSAddr, a.cfg.AbilityAddr, a.cfg.FileAddr, a.cfg.ConsoleURL, a.cfg.DataDir)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -774,6 +824,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		_ = a.signalSrv.Shutdown(shutdownCtx)
 		_ = a.abilitySrv.Shutdown(shutdownCtx)
 		_ = a.localWSSrv.Shutdown(shutdownCtx)
+		_ = a.fileSrv.Shutdown(shutdownCtx)
 		return nil
 	case err := <-errCh:
 		return err

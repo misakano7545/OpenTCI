@@ -527,7 +527,7 @@ func TestLocalWSEnvelopeAndImport(t *testing.T) {
 	if err := conn.ReadJSON(&resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp["messageId"] != "m1" || resp["code"].(float64) != 0 {
+	if resp["messageId"] != "m1" || resp["code"] != "000000" {
 		t.Fatalf("list reply = %v", resp)
 	}
 	imgs := resp["data"].(map[string]any)["images"].([]any)
@@ -539,7 +539,7 @@ func TestLocalWSEnvelopeAndImport(t *testing.T) {
 	if err := conn.WriteJSON(map[string]any{"messageId": "m2", "traceId": "t2", "method": "method.imageImport.import", "param": map[string]any{"transferId": "tr1"}, "timestamp": time.Now().Unix()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.ReadJSON(&resp); err != nil || resp["code"].(float64) != 0 {
+	if err := conn.ReadJSON(&resp); err != nil || resp["code"] != "000000" {
 		t.Fatalf("import reply = %v %v", resp, err)
 	}
 	last := 0
@@ -628,5 +628,46 @@ func TestEFIVarWriteFailureFallsBackToDiskVar(t *testing.T) {
 	}
 	if v, _ := a.EFIVar("BootGuestOS"); v != "1" {
 		t.Fatalf("EFIVar read back = %q", v)
+	}
+}
+
+func TestObservedLocalWSMethods(t *testing.T) {
+	a := newTestAgent(t)
+	res, err := a.Dispatch("PCActive.GetIsActive", nil)
+	if err != nil || res["IsActive"] != true || res["activeStyle"] != 2 {
+		t.Fatalf("PCActive.GetIsActive: %v %v", res, err)
+	}
+	info, err := a.Dispatch("method.sysInfo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"deviceName", "bootMode", "lanIP", "diskCapacity", "versionInfo"} {
+		if _, ok := info[k]; !ok {
+			t.Fatalf("sysInfo missing %s: %v", k, info)
+		}
+	}
+	net, err := a.Dispatch("method.system.getNetworkConfig", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := net["nics"]; !ok {
+		t.Fatalf("getNetworkConfig: %v", net)
+	}
+	if _, err := a.Dispatch("method.property.config.set", map[string]any{"key": "bootMode", "value": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	prop, _ := a.Dispatch("method.property.config.get", map[string]any{"key": "bootMode"})
+	if prop["value"] != "1" {
+		t.Fatalf("property get: %v", prop)
+	}
+	if err := os.WriteFile(filepath.Join(a.cfg.DiskDir, "win.qcow2"), []byte("img"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := a.Dispatch("method.image.load", map[string]any{"markId": "m1", "versionId": "v1"})
+	if err != nil || loaded["success"] != true {
+		t.Fatalf("image.load: %v %v", loaded, err)
+	}
+	if a.efiVars()["BootGuestOS"] != "1" {
+		t.Fatalf("image.load did not arm BootGuestOS: %v", a.efiVars())
 	}
 }

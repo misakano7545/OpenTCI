@@ -3,6 +3,7 @@ package guesttool
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -63,10 +64,10 @@ func (a *Agent) localWSHandler(w http.ResponseWriter, r *http.Request) {
 		method := strings.TrimPrefix(req.Method, "/")
 		res, derr := a.Dispatch(method, req.params())
 		if derr != nil {
-			_ = conn.WriteJSON(map[string]any{"messageId": req.id(), "traceId": req.TraceID, "method": req.Method, "code": 1, "message": derr.Error()})
+			_ = conn.WriteJSON(map[string]any{"messageId": req.id(), "traceId": req.TraceID, "code": "500001", "message": derr.Error()})
 			continue
 		}
-		_ = conn.WriteJSON(map[string]any{"messageId": req.id(), "traceId": req.TraceID, "method": req.Method, "code": 0, "message": "ok", "data": res})
+		_ = conn.WriteJSON(map[string]any{"messageId": req.id(), "traceId": req.TraceID, "code": "000000", "message": "success", "data": res})
 		if method == "method.imageImport.import" {
 			go a.pushImportProgress(conn, req.TraceID, common.Str(req.params(), "transferId"))
 		}
@@ -76,11 +77,23 @@ func (a *Agent) localWSHandler(w http.ResponseWriter, r *http.Request) {
 // pushImportProgress emits method.imageImport.progress events for one import.
 func (a *Agent) pushImportProgress(conn *websocket.Conn, traceID any, transferID string) {
 	steps := []int{0, 50, 100}
+	total := int64(0)
+	if imgs, err := os.ReadDir(a.cfg.DiskDir); err == nil {
+		for _, e := range imgs {
+			if info, err := e.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+	}
 	for _, p := range steps {
 		time.Sleep(50 * time.Millisecond)
 		err := conn.WriteJSON(map[string]any{
-			"method": "method.imageImport.progress", "traceId": traceID, "code": 0,
-			"param": map[string]any{"transfer": map[string]any{"transferId": transferID, "progress": p, "state": map[bool]int{true: 2, false: 1}[p == 100]}},
+			"method": "method.imageImport.progress", "traceId": traceID, "code": "000000",
+			"param": map[string]any{"transfer": map[string]any{
+				"transferId": transferID, "transferType": 4,
+				"alreadyTransSize": total * int64(p) / 100, "progress": p,
+				"speed": 0, "state": map[bool]int{true: 2, false: 1}[p == 100],
+			}},
 		})
 		if err != nil {
 			return

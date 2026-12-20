@@ -30,7 +30,7 @@ sleep 4
 export DISPLAY=:0
 openbox >/tmp/openbox.log 2>&1 &
 xterm -geometry 100x28+30+30 -e 'echo MISAKAOS-GUI-READY; sleep 600' >/tmp/xterm.log 2>&1 &
-x11vnc -display :0 -rfbport 5900 -nopw -forever -shared -bg -o /tmp/x11vnc.log >/tmp/x11vnc.out 2>&1 || true
+x11vnc -display :0 -rfbport 5900 -nopw -forever -shared -noxdamage -bg -o /tmp/x11vnc.log >/tmp/x11vnc.out 2>&1 || true
 listen5900() { netstat -ltn 2>/dev/null | grep -q ':5900 ' || ss -ltn 2>/dev/null | grep -q ':5900 '; }
 i=0
 while [ $i -lt 20 ]; do
