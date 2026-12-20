@@ -3,7 +3,29 @@
 # VM so the host can grab a real framebuffer over RFB.
 set -u
 echo "== start Xorg + x11vnc"
-Xorg :0 vt7 -nolisten tcp -ac >/tmp/xorg.log 2>&1 &
+cat > /tmp/xorg-dummy.conf <<'EOF'
+Section "Device"
+    Identifier "dummy"
+    Driver "dummy"
+    VideoRam 256000
+EndSection
+Section "Monitor"
+    Identifier "monitor"
+    HorizSync 1-1000
+    VertRefresh 1-1000
+EndSection
+Section "Screen"
+    Identifier "screen"
+    Device "dummy"
+    Monitor "monitor"
+    DefaultDepth 24
+    SubSection "Display"
+        Depth 24
+        Modes "1280x800"
+    EndSubSection
+EndSection
+EOF
+Xorg :0 -config /tmp/xorg-dummy.conf vt7 -nolisten tcp -ac >/tmp/xorg.log 2>&1 &
 sleep 4
 export DISPLAY=:0
 openbox >/tmp/openbox.log 2>&1 &

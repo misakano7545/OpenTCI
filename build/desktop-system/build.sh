@@ -23,7 +23,7 @@ rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-system-x86_64 qemu-img ovmf device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
-    "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
+    "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
 # QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
 # virtual disk, kexec switches into the guest kernel without a firmware reboot.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
