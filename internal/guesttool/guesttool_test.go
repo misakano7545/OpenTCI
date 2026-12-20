@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -307,5 +308,112 @@ func TestEFIVarfsAndDiskRestore(t *testing.T) {
 	}
 	if !fileExists(diff2) {
 		t.Fatal("dry-run restore removed diff file")
+	}
+}
+
+func TestResolveModeTable(t *testing.T) {
+	cases := []struct {
+		name, env, cmdline, data, etc, url, want string
+	}{
+		{"default no url", "", "", "", "", "", ModeStandalone},
+		{"default with url", "", "", "", "", "http://console:33633", ModeLinked},
+		{"env standalone wins", "standalone", "otci.mode=linked", "linked", "linked", "http://c", ModeStandalone},
+		{"cmdline beats config", "", "otci.mode=linked", "standalone", "standalone", "http://c", ModeLinked},
+		{"cmdline standalone", "", "otci.mode=standalone", "linked", "linked", "http://c", ModeStandalone},
+		{"cmdline linked without url falls back", "", "otci.mode=linked", "", "", "", ModeStandalone},
+		{"data config beats etc", "", "", "standalone", "linked", "http://c", ModeStandalone},
+		{"etc default", "", "", "", "linked", "http://c", ModeLinked},
+		{"chinese alias", "单机", "", "", "", "http://c", ModeStandalone},
+		{"chinese alias linked", "联动", "", "", "", "http://c", ModeLinked},
+		{"unknown ignored", "bogus", "", "", "", "http://c", ModeLinked},
+	}
+	for _, tc := range cases {
+		if got := resolveMode(tc.env, tc.cmdline, tc.data, tc.etc, tc.url); got != tc.want {
+			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestWriteModeAndResolve(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OTCI_GT_CONFIG_DIR", dir)
+	t.Setenv("OTCI_GT_MODE", "")
+	t.Setenv("OTCI_GT_CONSOLE_URL", "")
+
+	if err := WriteMode("standalone"); err != nil {
+		t.Fatalf("WriteMode: %v", err)
+	}
+	if got := ResolveMode(); got != ModeStandalone {
+		t.Fatalf("ResolveMode after standalone = %q", got)
+	}
+	if err := WriteMode("bogus"); err == nil {
+		t.Fatal("expected error for unknown mode")
+	}
+	// linked only takes effect once a console URL is present.
+	if err := WriteMode("linked"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveMode(); got != ModeStandalone {
+		t.Fatalf("linked without console URL = %q, want standalone", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "console.url"), []byte("http://console.local:33633\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveMode(); got != ModeLinked {
+		t.Fatalf("linked with console URL = %q", got)
+	}
+	if got := ResolveConsoleURL(); got != "http://console.local:33633" {
+		t.Fatalf("ResolveConsoleURL = %q", got)
+	}
+}
+
+func TestDefaultConfigModeAndSignalBind(t *testing.T) {
+	for _, k := range []string{"OTCI_GT_MODE", "OTCI_GT_CONSOLE_URL", "OTCI_GT_SIGNAL_ADDR"} {
+		t.Setenv(k, "")
+	}
+	cfg := DefaultConfig()
+	if cfg.Mode != ModeStandalone || cfg.SignalAddr != "127.0.0.1:12377" {
+		t.Fatalf("standalone default: mode=%q signal=%q", cfg.Mode, cfg.SignalAddr)
+	}
+	t.Setenv("OTCI_GT_CONSOLE_URL", "http://console:33633")
+	cfg = DefaultConfig()
+	if cfg.Mode != ModeLinked || cfg.SignalAddr != "0.0.0.0:12377" {
+		t.Fatalf("linked default: mode=%q signal=%q", cfg.Mode, cfg.SignalAddr)
+	}
+	t.Setenv("OTCI_GT_MODE", "standalone")
+	t.Setenv("OTCI_GT_SIGNAL_ADDR", "0.0.0.0:23456")
+	cfg = DefaultConfig()
+	if cfg.Mode != ModeStandalone || cfg.SignalAddr != "0.0.0.0:23456" {
+		t.Fatalf("explicit signal addr: mode=%q signal=%q", cfg.Mode, cfg.SignalAddr)
+	}
+}
+
+func TestRegisterOnlyWhenLinked(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/device/register" {
+			atomic.AddInt32(&hits, 1)
+		}
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"code":"000000"}`))
+	}))
+	defer srv.Close()
+
+	standalone := newTestAgentCfg(t, func(c *Config) { c.Mode = ModeStandalone; c.ConsoleURL = srv.URL })
+	standalone.registerWithConsole()
+	if atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("standalone registered with console")
+	}
+	if info, _ := standalone.Dispatch("method.baseInfo", nil); info["mode"] != ModeStandalone {
+		t.Fatalf("baseInfo mode = %v", info["mode"])
+	}
+
+	linked := newTestAgentCfg(t, func(c *Config) { c.Mode = ModeLinked; c.ConsoleURL = srv.URL })
+	linked.registerWithConsole()
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("linked mode did not register: hits=%d", hits)
+	}
+	if info, _ := linked.Dispatch("method.baseInfo", nil); info["mode"] != ModeLinked || info["consoleUrl"] != srv.URL {
+		t.Fatalf("linked baseInfo = %v %v", info["mode"], info["consoleUrl"])
 	}
 }

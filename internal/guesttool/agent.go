@@ -31,6 +31,7 @@ type Config struct {
 	SignalAddr         string
 	AbilityAddr        string
 	ConsoleURL         string
+	Mode               string
 	SignKey            string
 	AllowSystemActions bool
 	Hostname           string
@@ -40,15 +41,25 @@ type Config struct {
 // DefaultConfig builds Config from the environment.
 func DefaultConfig() Config {
 	host, _ := os.Hostname()
+	mode := ResolveMode()
+	signalAddr := os.Getenv("OTCI_GT_SIGNAL_ADDR")
+	if signalAddr == "" {
+		if mode == ModeStandalone {
+			signalAddr = "127.0.0.1:12377"
+		} else {
+			signalAddr = "0.0.0.0:12377"
+		}
+	}
 	return Config{
 		DataDir:            common.Env("OTCI_GT_DATA_DIR", "/var/lib/otci-guesttool"),
 		DiskDir:            common.Env("OTCI_GT_DISK_DIR", "/mnt/disk"),
 		ConfigDir:          common.Env("OTCI_GT_CONFIG_DIR", "/mnt/disk/config"),
 		CowDir:             common.Env("OTCI_GT_COW_DIR", "/cow"),
 		HTTPAddr:           common.Env("OTCI_GT_HTTP_ADDR", "127.0.0.1:39601"),
-		SignalAddr:         common.Env("OTCI_GT_SIGNAL_ADDR", "0.0.0.0:12377"),
+		SignalAddr:         signalAddr,
 		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
-		ConsoleURL:         strings.TrimRight(os.Getenv("OTCI_GT_CONSOLE_URL"), "/"),
+		ConsoleURL:         ResolveConsoleURL(),
+		Mode:               mode,
 		SignKey:            common.Env("OTCI_GT_SIGN_KEY", "opentci-console"),
 		AllowSystemActions: os.Getenv("OTCI_GT_ALLOW_SYSTEM_ACTIONS") == "1",
 		Hostname:           host,
@@ -174,6 +185,17 @@ func mustJSON(v any) []byte {
 	return b
 }
 
+// mode returns the effective mode, defaulting to standalone when unset.
+func (a *Agent) mode() string {
+	if a.cfg.Mode == ModeLinked {
+		return ModeLinked
+	}
+	return ModeStandalone
+}
+
+// linked reports whether the agent should register with a console server.
+func (a *Agent) linked() bool { return a.mode() == ModeLinked }
+
 // ---------- device info ----------
 
 func (a *Agent) deviceInfo() map[string]any {
@@ -197,6 +219,7 @@ func (a *Agent) deviceInfo() map[string]any {
 		"boardModel": readTrim("/sys/class/dmi/id/board_name"), "cpuModel": cpuModel(),
 		"memorySize": memoryBytes(), "diskSize": diskTotal(a.cfg.DiskDir), "version": a.cfg.Version,
 		"gtVersion": a.cfg.Version, "desktoptype": "opentci", "iptype": "lan", "os": "linux",
+		"mode": a.mode(), "consoleUrl": a.cfg.ConsoleURL,
 		"macs": macs, "ips": ips, "uptimeSeconds": int64(time.Since(a.startedAt).Seconds()),
 	}
 }
@@ -445,7 +468,7 @@ func (a *Agent) localMux() http.Handler {
 		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"path": a.cfg.DiskDir, "total": diskTotal(a.cfg.DiskDir), "free": diskFree(a.cfg.DiskDir), "images": a.listImages()}})
 	})
 	mux.HandleFunc("/api/v1/platform", func(w http.ResponseWriter, r *http.Request) {
-		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"platform": "opentci", "version": a.cfg.Version, "efivars": a.efiVars()}})
+		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"platform": "opentci", "version": a.cfg.Version, "mode": a.mode(), "consoleUrl": a.cfg.ConsoleURL, "efivars": a.efiVars()}})
 	})
 	mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 4<<20))
@@ -635,8 +658,10 @@ func (a *Agent) hActivity(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) Start(ctx context.Context) error {
 	// Record a boot row and set up initial software list.
 	_, _ = a.db.Exec(`INSERT INTO boot(boot_at, reason) VALUES (?,?)`, common.Now(), "start")
-	a.registerWithConsole()
-	go a.heartbeat(ctx)
+	if a.linked() {
+		a.registerWithConsole()
+		go a.heartbeat(ctx)
+	}
 
 	httpLn, err := net.Listen("tcp", a.cfg.HTTPAddr)
 	if err != nil {
@@ -678,7 +703,7 @@ func (a *Agent) Start(ctx context.Context) error {
 			errCh <- err
 		}
 	}()
-	log.Printf("OpenTCI guest agent %s: http=%s signal=%s ability=%s data=%s", a.cfg.Version, a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.AbilityAddr, a.cfg.DataDir)
+	log.Printf("OpenTCI guest agent %s (%s): http=%s signal=%s ability=%s console=%q data=%s", a.cfg.Version, a.mode(), a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.AbilityAddr, a.cfg.ConsoleURL, a.cfg.DataDir)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -693,7 +718,7 @@ func (a *Agent) Start(ctx context.Context) error {
 }
 
 func (a *Agent) heartbeat(ctx context.Context) {
-	if a.cfg.ConsoleURL == "" {
+	if !a.linked() || a.cfg.ConsoleURL == "" {
 		return
 	}
 	t := time.NewTicker(60 * time.Second)
@@ -709,7 +734,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 }
 
 func (a *Agent) registerWithConsole() {
-	if a.cfg.ConsoleURL == "" {
+	if !a.linked() || a.cfg.ConsoleURL == "" {
 		return
 	}
 	info := a.deviceInfo()

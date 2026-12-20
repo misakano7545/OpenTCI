@@ -27,6 +27,12 @@ if [ ! -s /run/otci/boot-decision.json ]; then
     printf '{"bootenv":"%s","mode":"normal","action":"--Run","target":"hostos","reason":"fallback"}\n' "$bootenv" > /run/otci/boot-decision.json
 fi
 
+# Desktop operating mode (linked with console server / standalone). GuestTool
+# resolves cmdline otci.mode=, config files and console URL in one place.
+dmode="$(/usr/local/bin/otci-guesttool mode 2>/dev/null | sed -n 's/.*"mode": "\([a-z]*\)".*/\1/p' | head -1)"
+[ -n "$dmode" ] || dmode=standalone
+printf '%s\n' "$dmode" > /run/otci/mode
+
 # Publish a simple boot-mode marker for init scripts and operators.
 mode="$(sed -n 's/.*"mode":"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | head -1)"
 printf '%s\n' "${mode:-normal}" > /run/otci/boot-mode
@@ -48,8 +54,9 @@ if [ -x /usr/local/bin/otci-tci ]; then
         esac
         [ -f "$img" ] || continue
         if /usr/local/bin/otci-tci attach "$img" > /run/otci/tci-disk.json 2>&1; then
-            if [ "${mode:-normal}" = "guestos" ]; then
-                /usr/local/bin/otci-tci boot "$img" >> /run/otci/tci-disk.json 2>&1                     || echo "guest boot failed, staying in host OS" >> /run/otci/tci-disk.json
+            if [ "${mode:-normal}" = "guestos" ] || [ "$dmode" = "standalone" ]; then
+                /usr/local/bin/otci-tci boot "$img" >> /run/otci/tci-disk.json 2>&1 \
+                    || echo "guest boot failed, staying in host OS" >> /run/otci/tci-disk.json
             fi
         else
             echo "attach failed: $(cat /run/otci/tci-disk.json 2>/dev/null)" >&2

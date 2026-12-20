@@ -143,6 +143,22 @@ func main() {
 			log.Fatalf("payload mismatch")
 		}
 		printJSON(map[string]any{"ok": true, "group": *group, "port": *port, "bytes": len(body), "sha256": got.SHA256})
+	case "mode":
+		sub := ""
+		if len(os.Args) > 2 {
+			sub = os.Args[2]
+		}
+		switch sub {
+		case "", "show":
+			printJSON(map[string]any{"mode": cfg.Mode, "consoleUrl": cfg.ConsoleURL, "signal": cfg.SignalAddr})
+		case "linked", "standalone", "server", "single", "联动", "单机":
+			if err := guesttool.WriteMode(sub); err != nil {
+				log.Fatalf("guesttool: %v", err)
+			}
+			printJSON(map[string]any{"success": true, "mode": cfg.Mode, "persisted": sub})
+		default:
+			log.Fatal("usage: otci-guesttool mode [show|linked|standalone]")
+		}
 	case "efivar":
 		a, err := guesttool.New(cfg)
 		if err != nil {
@@ -181,7 +197,7 @@ func main() {
 		fs.Parse(os.Args[2:])
 		printJSON(guesttool.DecideBootMode(guesttool.BootFlags{Bootenv: *be, BootGuestOSStatus: *status, BootGuestOS: *guest, BootHostForceOnce: *force, CtrlF5Status: *ctrl, PendingReset: *pending}))
 	default:
-		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|mode|efivar|selftest|version]\n")
 		os.Exit(2)
 	}
 }

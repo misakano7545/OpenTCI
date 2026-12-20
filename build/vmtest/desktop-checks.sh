@@ -3,6 +3,14 @@
 # The last step kexecs into a tiny initramfs; KEXEC-OK appears in the serial log.
 set -eu
 echo "== os"; cat /etc/os-release
+echo "== desktop mode"
+otci-guesttool mode
+otci-guesttool mode | grep -q '"mode": "standalone"'
+otci-guesttool mode | grep -q '"signal": "127.0.0.1:12377"'
+# Selecting linked persists the mode; without console URL it stays standalone.
+OTCI_GT_CONFIG_DIR=/tmp/modecheck otci-guesttool mode linked
+grep -qx linked /tmp/modecheck/mode
+OTCI_GT_CONFIG_DIR=/tmp/modecheck OTCI_GT_CONSOLE_URL=http://127.0.0.1:33633 otci-guesttool mode | grep -q '"mode": "linked"'
 echo "== efivarfs write/read"
 mount | grep efivarfs || true
 ls /sys/firmware/efi/efivars | head -5

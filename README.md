@@ -114,9 +114,23 @@ otci-guesttool reset                               # 仅写 pending reset 标志
 otci-guesttool efivar list|get <name>|set <name> <value>  # 读写 efivarfs（不可用时回退 JSON 镜像）
 otci-guesttool switch-image --version-id v1 --alias win11
 otci-guesttool bootmode --bootenv 1 --guest-status 0 --pending-reset
+otci-guesttool mode                                  # 查看当前运行模式（linked / standalone）
+otci-guesttool mode standalone                       # 选择单机模式（写入 <配置目录>/mode）
+otci-guesttool mode linked                           # 选择联动模式（需配置控制台地址）
 ```
 
 终端真实开关机、差分清理等动作默认是 dry-run（记录状态并返回 accepted）；只有显式设置 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 才会执行宿主命令。EFI 变量默认写入 `/sys/firmware/efi/efivars`（可用 `OTCI_GT_EFIVARS_DIR` 覆盖），efivarfs 不可写时仍保留 `<dataDir>/state/efivars.json` 镜像。
+
+### 云桌面运行模式：联动 / 单机
+
+云桌面镜像启动时可选择两种模式，均可正常运行：
+
+| 模式 | 行为 | 选择方式 |
+|---|---|---|
+| 联动（linked） | 向控制台注册并心跳（`/device/register`，60s）；信令 `:12377/signal` 监听 `0.0.0.0`，接受控制台下发的指令；跟随服务器下发的 `bootenv` 与镜像 | GRUB 首项 `MisakaOS Desktop … (联动模式)`（内核参数 `otci.mode=linked`） |
+| 单机（standalone） | 不联系任何服务器；本地 API `:39601` 与 Ability `:39602` 照常工作；信令只监听 `127.0.0.1:12377`；`/mnt/disk` 存在本地 QCOW2 时直接挂载并 kexec 启动该镜像，否则停留在桌面系统 | GRUB 第二项 `MisakaOS Desktop … (单机模式)`（`otci.mode=standalone`），或 `otci-guesttool mode standalone` |
+
+模式优先级：环境变量 `OTCI_GT_MODE` > 内核参数 `otci.mode=` > 数据盘 `/mnt/disk/config/mode` > `/etc/otci/mode` > 默认值；联动模式缺少控制台地址时自动回退为单机，保证无服务器也能用。控制台地址优先级：`OTCI_GT_CONSOLE_URL` > 内核参数 `otci.console=` > `/mnt/disk/config/console.url` > `/etc/otci/console.url`（构建时可用 `OTCI_CONSOLE_URL=... bash build/desktop-system/build.sh` 预置）。
 
 ## 服务器系统与云桌面系统（Alpine Linux）
 
@@ -130,6 +144,7 @@ otci-guesttool bootmode --bootenv 1 --guest-status 0 --pending-reset
 - 基础：Alpine minirootfs（`latest-stable`）+ `linux-virt` 内核 + OpenRC。
 - 系统名称：发行标识为 **MisakaOS**（`/etc/os-release` 中 `NAME="MisakaOS Server/Desktop"`、`ID=misakaos`/`misakaos-desktop`、`ID_LIKE=alpine`），默认主机名 `misakaos-server` / `misakaos-desktop`；底层仍是 Alpine Linux。
 - 服务器系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img ovmf util-linux e2fsprogs dosfstools parted shadow openssh openssl iptables ip6tables ifupdown-ng kmod`；可选 `samba nbd`。另内置 `k3s` 二进制（`OTCI_K3S_VERSION` 默认 `v1.30.4+k3s1`，带 sha256 校验与 `kubectl`/`ctr`/`crictl` 软链）和 OpenRC 单元 `k3s`；PXE 引导文件（`vmlinuz`、`initrd.gz`、`grub.cfg`）预置在镜像的 `/data/console/pxe/tftp-root/`，控制台启动 PXE 后即可直接 TFTP 提供。
+- 云桌面 GRUB 菜单项：`MisakaOS Desktop <版本> (联动模式)`（默认）与 `(单机模式)`，另含 `(TCI UEFI QCOW2)`。
 - 云桌面系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow openbox xorg-server xinit x11vnc xterm openssh openssl ifupdown-ng kmod`；可选 `nbd xf86-video-* dbus`。`ovmf` 提供 UEFI 固件，QEMU 用于在终端本机运行客户机镜像。
 - 引导方式：完整 rootfs 打包进 initramfs（`rdinit=/sbin/init`），GRUB 生成可引导 ISO；桌面 ISO 内核参数带 `bootenv=1`、`kexec_load_disabled=0`、`lockdown=none`（Alpine 硬化内核默认禁用 kexec），可通过 GRUB 菜单改为 `2`（升级）/`3`（安装）/`7`（还原），另含 `TCI UEFI QCOW2` 菜单项链式加载 `OTCIBOOT.EFI`。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。

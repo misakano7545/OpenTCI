@@ -56,6 +56,11 @@ chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin
 # Load the nbd module at boot so otci-tci can map QCOW2 images.
 mkdir -p "$rootfs/etc"; grep -qx nbd "$rootfs/etc/modules" 2>/dev/null || echo nbd >> "$rootfs/etc/modules"
 
+if [ -n "${OTCI_CONSOLE_URL:-}" ]; then
+    mkdir -p "$rootfs/etc/otci"
+    printf '%s\n' "$OTCI_CONSOLE_URL" > "$rootfs/etc/otci/console.url"
+fi
+
 echo "misakaos-desktop" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
 MisakaOS Desktop $VERSION (Alpine Linux $alpine_ver)
@@ -132,6 +137,12 @@ fi
 # bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
 # bootenv=2/3/7 for update / install / restore flows.
 cmdline="rdinit=/sbin/init bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
-build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION" "$cmdline"
+# Two boot entries: linked runs under a console server (falls back to
+# standalone when no console URL is configured), standalone needs no server.
+standalone_entry="menuentry \"MisakaOS Desktop $VERSION (单机模式)\" {
+    linux /boot/vmlinuz $cmdline otci.mode=standalone
+    initrd /boot/initrd.gz
+}"
+build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION (联动模式)" "$cmdline otci.mode=linked" "$standalone_entry"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "desktop system artifacts written to $OUT_DIR"

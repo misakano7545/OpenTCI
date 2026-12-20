@@ -118,6 +118,7 @@ build_grub_iso() {
     iso_out="$2"
     title="$3"
     cmdline="$4"
+    extra_entries="${5:-}"
     kernel="$iso_dir/boot/vmlinuz"
     initrd="$iso_dir/boot/initrd.gz"
     [ -f "$kernel" ] || die "kernel missing: $kernel"
@@ -131,6 +132,9 @@ menuentry "$title" {
     initrd /boot/initrd.gz
 }
 EOF
+    if [ -n "$extra_entries" ]; then
+        printf '%s\n' "$extra_entries" >> "$iso_dir/boot/grub/grub.cfg"
+    fi
     if [ -f "$iso_dir/EFI/OTCI/OTCIBOOT.efi" ]; then
         cat >> "$iso_dir/boot/grub/grub.cfg" <<EOF
 menuentry "$title (TCI UEFI QCOW2)" {

@@ -17,9 +17,9 @@ export OTCI_GT_HTTP_ADDR="127.0.0.1:39601"
 export OTCI_GT_SIGNAL_ADDR="0.0.0.0:12377"
 export OTCI_GT_ABILITY_ADDR="127.0.0.1:39602"
 
-if [ -s /etc/otci/console.url ]; then
-    export OTCI_GT_CONSOLE_URL="$(cat /etc/otci/console.url)"
-fi
+# Mode and console URL are resolved by GuestTool from cmdline/config files;
+# /run/otci/mode is only a convenience mirror for operators.
+[ -s /run/otci/mode ] && export OTCI_GT_MODE="$(cat /run/otci/mode)"
 if [ -s /etc/otci/sign.key ]; then
     export OTCI_GT_SIGN_KEY="$(cat /etc/otci/sign.key)"
 fi
@@ -28,6 +28,6 @@ if [ -s /etc/otci/allow-system-actions ]; then
 fi
 
 depend() {
-    need net
-    after otci-bootmode
+    use net
+    after otci-bootmode networking
 }

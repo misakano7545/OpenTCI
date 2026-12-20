@@ -56,6 +56,8 @@
 
 ## 5. GuestTool `otci-guesttool`
 
+- 运行模式：`linked`（联动，向控制台注册/心跳，信令监听 `0.0.0.0:12377`）与 `standalone`（单机，不联系服务器，信令仅 `127.0.0.1:12377`，本地 QCOW2 直接 kexec 启动）。解析顺序 `OTCI_GT_MODE` > `otci.mode=` 内核参数 > `/mnt/disk/config/mode` > `/etc/otci/mode` > 默认；联动缺少控制台地址时回退单机。控制台地址来自 `OTCI_GT_CONSOLE_URL`、`otci.console=`、`/mnt/disk/config/console.url`、`/etc/otci/console.url`。`otci-guesttool mode [show|linked|standalone]` 查看/切换。
+
 - 信令 WebSocket：`ws://<ip>:12377/signal`，处理 `{id, method, params, timestamp, sign}`，返回 `{id, method, code, message, result, data}`。
 - 本地 API：`:39601` 提供 `/health`、`/api/v1/device`、`/api/v1/disk`、`/api/v1/platform`、`/rpc`。
 - Ability：`/software_activity/api/v2/activity`、`/api/v3/activity`、`/api/v3/activity/fetch/boot_software`、`/api/v3/boot/fetch`、`/api/v3/software/info`、`/api/v3/icon/get_by_software`、`/api/v3/ping`；软件目录启动时从 dpkg/apk 数据库扫描（或回退 `/usr/bin`），软件活动/启动记录写入 `software_activity.db`。
