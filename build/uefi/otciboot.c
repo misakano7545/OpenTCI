@@ -264,6 +264,31 @@ static void read_cfg(EFI_FILE_PROTOCOL *root, CHAR16 *image, UINTN image_max, CH
     }
 }
 
+
+// Locate the SimpleFileSystem installed on our block device or one of its
+// partition child handles (all carry our vendor media device path node first).
+static EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *find_guest_fs(void) {
+    EFI_HANDLE *handles = NULL;
+    UINTN count = 0;
+    EFI_GUID fsGuid = gSimpleFsGuid;
+    EFI_GUID dpGuid = gDevicePathGuid;
+    if (EFI_ERROR(uefi_call_wrapper(gBS->LocateHandleBuffer, 5, ByProtocol, &fsGuid, NULL, &count, &handles))) return NULL;
+    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *found = NULL;
+    for (UINTN i = 0; i < count && !found; i++) {
+        EFI_DEVICE_PATH_PROTOCOL *dp = NULL;
+        if (EFI_ERROR(uefi_call_wrapper(gBS->HandleProtocol, 3, handles[i], &dpGuid, (void **)&dp)) || !dp) continue;
+        if (dp->Type == 4 && dp->SubType == 10 && dp->Length[0] == sizeof(VENDOR_MEDIA_DP)) {
+            VENDOR_MEDIA_DP *v = (VENDOR_MEDIA_DP *)dp;
+            if (CompareGuid(&v->Guid, &gVendorGuid)) {
+                EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *fs = NULL;
+                if (!EFI_ERROR(uefi_call_wrapper(gBS->HandleProtocol, 3, handles[i], &fsGuid, (void **)&fs))) found = fs;
+            }
+        }
+    }
+    FreePool(handles);
+    return found;
+}
+
 EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     serial_init();
     serial_puts("OTCIBOOT-START\n");
@@ -333,7 +358,7 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *guest_fs = NULL;
     for (int i = 0; i < 100 && !guest_fs; i++) {
         uefi_call_wrapper(gBS->ConnectController, 4, ctx->handle, NULL, NULL, TRUE);
-        uefi_call_wrapper(gBS->HandleProtocol, 3, ctx->handle, &gSimpleFsGuid, (void **)&guest_fs);
+        guest_fs = find_guest_fs();
         if (!guest_fs) uefi_call_wrapper(gBS->Stall, 1, 50000);
     }
     if (!guest_fs) { fail("guest file system not mounted by firmware"); return EFI_LOAD_ERROR; }
