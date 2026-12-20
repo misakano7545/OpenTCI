@@ -155,6 +155,7 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 - 云桌面 GRUB 菜单项：`MisakaOS Desktop <版本> (联动模式)`（默认）与 `(单机模式)`，另含 `(TCI UEFI QCOW2)`。
 - 云桌面系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow openbox xorg-server xinit x11vnc xterm openssh openssl ifupdown-ng kmod`；可选 `nbd xf86-video-* dbus`。`ovmf` 提供 UEFI 固件，QEMU 用于在终端本机运行客户机镜像。
 - 引导方式：完整 rootfs 打包进 initramfs（`rdinit=/sbin/init`），GRUB 生成可引导 ISO；桌面 ISO 内核参数带 `bootenv=1`、`kexec_load_disabled=0`、`lockdown=none`（Alpine 硬化内核默认禁用 kexec），可通过 GRUB 菜单改为 `2`（升级）/`3`（安装）/`7`（还原），另含 `TCI UEFI QCOW2` 菜单项链式加载 `OTCIBOOT.EFI`。
+- 安装到本地磁盘：服务器与云桌面镜像都带 `otci-install`。从 ISO 启动后在终端执行 `otci-install /dev/sdX`（加 `--yes` 免确认）：自动 GPT 分区（1M BIOS 启动 + 256M ESP + 根 ext4）、拷入 rootfs、`mkinitfs` 生成 initramfs、安装 GRUB（UEFI `--removable` + BIOS 兜底），写入按 UUID 的 fstab 与本地磁盘 `grub.cfg`（桌面含联动/单机两个菜单项）。之后可从磁盘直接启动，不再需要 ISO。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
 - 云桌面系统 OpenRC 服务：`otci-bootmode`（解析 `bootenv` 与 pending reset，输出 `/run/otci/boot-decision.json`）、`otci-guesttool`。
 - 默认网络：`eth0` DHCP；静态/DHCP 配网使用 `otci-network`：

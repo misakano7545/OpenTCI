@@ -22,7 +22,7 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-system-x86_64 qemu-img ovmf device-mapper util-linux e2fsprogs dosfstools parted shadow \
-    openssh openssl iptables ip6tables ifupdown-ng kmod \
+    openssh openssl iptables ip6tables ifupdown-ng kmod grub grub-bios grub-efi \
     "samba?" "nbd?"
 # The server manages TCI images (create base, diff overlay, restore) and runs QEMU VMs.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd; do
@@ -38,6 +38,7 @@ chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
 cleanup_rootfs_mounts "$rootfs"
 
 install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network otci-tci
+install -m 0755 build/alpine/install-to-disk.sh "$rootfs/usr/local/bin/otci-install"
 
 # k3s binary is hosted by the image so the upgrader can import images and
 # restart the cluster service on real hardware.
@@ -62,6 +63,7 @@ echo "misakaos-server" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
 MisakaOS Server $VERSION (Alpine Linux $alpine_ver)
 Console: http://<server-ip>:33633  Image service: http://<server-ip>:60088  Upgrader: https://<server-ip>:60180
+Install to local disk: otci-install --yes /dev/sdX
 EOF
 cat > "$rootfs/etc/os-release" <<EOF
 NAME="MisakaOS Server"

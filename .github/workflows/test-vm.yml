@@ -72,10 +72,12 @@ jobs:
           OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
           OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
           cp "$OVMF_VARS" server-vars.fd
+          qemu-img create -f qcow2 server-disk.qcow2 6G >/dev/null
           qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=server-vars.fd \
             -cdrom dist/server/opentci-server-2.6.1-x86_64.iso -boot d \
+            -drive file=server-disk.qcow2,format=qcow2,if=virtio \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:server-serial.log &
           echo $! > server.pid
@@ -87,17 +89,42 @@ jobs:
           done
           if [ "$ok" != 1 ]; then echo "server VM SSH timeout"; tail -120 server-serial.log; kill "$(cat server.pid)" || true; exit 1; fi
           $SSH 'sh -s' < build/vmtest/server-checks.sh
+          $SSH 'otci-install --yes /dev/vda && lsblk /dev/vda'
           kill "$(cat server.pid)" || true
+      - name: Boot server system installed on disk (no ISO)
+        run: |
+          set -euo pipefail
+          OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
+          OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
+          cp "$OVMF_VARS" server-installed-vars.fd
+          qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display none -no-reboot \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=server-installed-vars.fd \
+            -drive file=server-disk.qcow2,format=qcow2,if=virtio -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=n0 \
+            -serial file:server-installed-serial.log &
+          echo $! > server-installed.pid
+          SSH="ssh -i $RUNNER_TEMP/vmkey -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          ok=0
+          for i in $(seq 1 180); do
+            if $SSH true 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "installed server VM SSH timeout"; tail -120 server-installed-serial.log; kill "$(cat server-installed.pid)" || true; exit 1; fi
+          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; curl -sf http://127.0.0.1:33633/check-server-started; echo; rc-service otci-console status'
+          kill "$(cat server-installed.pid)" || true
       - name: Boot desktop ISO in QEMU/OVMF and run checks (ends with kexec)
         run: |
           set -euo pipefail
           OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
           OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
           cp "$OVMF_VARS" desktop-vars.fd
+          qemu-img create -f qcow2 desktop-disk.qcow2 6G >/dev/null
           qemu-system-x86_64 -machine q35 -m 3072 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=desktop-vars.fd \
             -cdrom dist/desktop/opentci-desktop-2.6.1-x86_64.iso -boot d \
+            -drive file=desktop-disk.qcow2,format=qcow2,if=virtio \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:desktop-serial.log &
           echo $! > desktop.pid
@@ -108,6 +135,7 @@ jobs:
             sleep 2
           done
           if [ "$ok" != 1 ]; then echo "desktop VM SSH timeout"; tail -120 desktop-serial.log; kill "$(cat desktop.pid)" || true; exit 1; fi
+          $SSH 'otci-install --yes /dev/vda && lsblk /dev/vda'
           set +e
           $SSH 'sh -s' < build/vmtest/desktop-checks.sh
           rc=$?
@@ -121,6 +149,28 @@ jobs:
           if ! grep -q "KEXEC-OK" desktop-serial.log; then
             echo "kexec handoff did not happen (rc=$rc)"; tail -120 desktop-serial.log; exit 1
           fi
+      - name: Boot desktop system installed on disk (no ISO)
+        run: |
+          set -euo pipefail
+          OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
+          OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
+          cp "$OVMF_VARS" desktop-installed-vars.fd
+          qemu-system-x86_64 -machine q35 -m 3072 -smp 2 -display none -no-reboot \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=desktop-installed-vars.fd \
+            -drive file=desktop-disk.qcow2,format=qcow2,if=virtio -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=n0 \
+            -serial file:desktop-installed-serial.log &
+          echo $! > desktop-installed.pid
+          SSH="ssh -i $RUNNER_TEMP/vmkey -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          ok=0
+          for i in $(seq 1 180); do
+            if $SSH true 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "installed desktop VM SSH timeout"; tail -120 desktop-installed-serial.log; kill "$(cat desktop-installed.pid)" || true; exit 1; fi
+          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; otci-guesttool mode; otci-guesttool slot'
+          kill "$(cat desktop-installed.pid)" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -128,4 +178,6 @@ jobs:
           path: |
             server-serial.log
             desktop-serial.log
+            server-installed-serial.log
+            desktop-installed-serial.log
           if-no-files-found: ignore

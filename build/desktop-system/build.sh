@@ -22,7 +22,7 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-system-x86_64 qemu-img ovmf device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
-    xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod \
+    xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
 # QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
 # virtual disk, kexec switches into the guest kernel without a firmware reboot.
@@ -50,6 +50,7 @@ else
 fi
 
 install_binaries "$rootfs" "$BIN_DIR" otci-guesttool otci-tci
+install -m 0755 build/alpine/install-to-disk.sh "$rootfs/usr/local/bin/otci-install"
 
 cp -a build/desktop-system/rootfs/. "$rootfs/"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true
@@ -65,6 +66,7 @@ echo "misakaos-desktop" > "$rootfs/etc/hostname"
 cat > "$rootfs/etc/motd" <<EOF
 MisakaOS Desktop $VERSION (Alpine Linux $alpine_ver)
 Guest agent: http://127.0.0.1:39601  Signal: ws://0.0.0.0:12377/signal  Ability: http://127.0.0.1:39602
+Install to local disk: otci-install --yes /dev/sdX
 EOF
 cat > "$rootfs/etc/os-release" <<EOF
 NAME="MisakaOS Desktop"
