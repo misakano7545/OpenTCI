@@ -2,7 +2,7 @@
 # Checks executed inside the server VM by the QEMU/OVMF test workflow.
 set -eu
 echo "== os"; cat /etc/os-release
-echo "== console"; curl -sf http://127.0.0.1:33633/api/version; echo
+echo "== console"; curl -sf http://127.0.0.1:33633/check-server-started; echo
 echo "== efivarfs"; ls /sys/firmware/efi/efivars | head -3
 echo "== k3s version"; k3s --version
 echo "== tci image management"
