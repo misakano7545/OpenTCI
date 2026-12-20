@@ -29,6 +29,7 @@ mkdir -p "$(dirname "$out")"
 "$ld" -nostdlib -znocombreloc -T "$lds" -shared -Bsymbolic \
     -o "$out.so" "$crt" "$out.o" -L"$libdir" \
     --start-group "$efi_a" "$gnuefi_a" --end-group
+ls -l "$out.so" || true; file "$out.so" || true
 "$objcopy" -j .text -j .sdata -j .data -j .rodata -j .dynamic -j .dynsym \
     -j .rel -j .rela -j '.rel.*' -j '.rela.*' -j .reloc \
     --target efi-app-x86_64 --subsystem=10 "$out.so" "$out"
