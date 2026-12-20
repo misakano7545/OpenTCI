@@ -25,7 +25,7 @@ done
 mkdir -p "$(dirname "$out")"
 "$cc" -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER -fno-stack-protector \
     -fshort-wchar -fpic -mno-red-zone -O2 -c "$src" -o "$out.o"
-"$cc" -shared -Bsymbolic -nostdlib -Wl,-znocombreloc -T "$lds" \
+"$cc" -shared -Bsymbolic -nostdlib -T "$lds" \
     -o "$out.so" "$out.o" "$crt" \
     -Wl,--start-group "$efi_a" "$gnuefi_a" -Wl,--end-group
 "$objcopy" -j .text -j .sdata -j .data -j .rodata -j .dynamic -j .dynsym \
