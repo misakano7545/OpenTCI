@@ -102,6 +102,7 @@ static void join_path(const CHAR16 *base, const char *rel, CHAR16 *out, UINTN ma
 }
 
 static EFI_STATUS qcow_read(QCow *q, UINT64 off, UINT8 *buf, UINTN len);
+#include "fatread.h"
 
 static QCow *qcow_alloc(void) {
     QCow *q = AllocateZeroPool(sizeof(QCow));
@@ -376,35 +377,15 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
     st = uefi_call_wrapper(gBS->InstallMultipleProtocolInterfaces, 5, &ctx->handle, &gBlockIoGuid, &ctx->blkio, &gDevicePathGuid, dp, NULL);
     if (EFI_ERROR(st)) { fail("install block io failed"); return st; }
 
-    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *guest_fs = NULL;
-    for (int i = 0; i < 100 && !guest_fs; i++) {
-        uefi_call_wrapper(gBS->ConnectController, 4, ctx->handle, NULL, NULL, TRUE);
-        guest_fs = find_guest_fs();
-        if (!guest_fs) uefi_call_wrapper(gBS->Stall, 1, 50000);
-    }
-    if (!guest_fs) {
-        EFI_HANDLE *hs = NULL; UINTN cnt = 0; EFI_GUID sg = gSimpleFsGuid;
-        uefi_call_wrapper(gBS->LocateHandleBuffer, 5, ByProtocol, &sg, NULL, &cnt, &hs);
-        serial_puts("OTCIBOOT-FSCOUNT "); { char nb[16]; int l = 0; UINTN v = cnt; if (v == 0) nb[l++] = '0'; while (v) { nb[l++] = '0' + (v % 10); v /= 10; } while (l--) outb(COM1, nb[l]); }
-        serial_puts("\n");
-        if (hs) FreePool(hs);
-        fail("guest file system not mounted by firmware");
-        return EFI_LOAD_ERROR;
-    }
-    EFI_FILE_PROTOCOL *groot = NULL;
-    st = uefi_call_wrapper(guest_fs->OpenVolume, 2, guest_fs, &groot);
-    if (EFI_ERROR(st) || !groot) { fail("cannot open guest volume"); return EFI_LOAD_ERROR; }
-    EFI_FILE_PROTOCOL *lf = NULL;
-    st = uefi_call_wrapper(groot->Open, 5, groot, &lf, loader_path, EFI_FILE_MODE_READ, 0);
-    if (EFI_ERROR(st) || !lf) { fail("guest loader not found"); return EFI_LOAD_ERROR; }
-    UINT64 lsize = file_size(lf);
-    UINT8 *lbuf = AllocatePool((UINTN)lsize);
-    if (!lbuf) { fail("oom loader"); return EFI_OUT_OF_RESOURCES; }
-    st = file_at(lf, 0, lbuf, (UINTN)lsize);
-    uefi_call_wrapper(lf->Close, 1, lf);
-    if (EFI_ERROR(st)) { fail("cannot read guest loader"); return st; }
+    FatFs fat;
+    if (!fat_mount(ctx->qcow, &fat)) { fail("cannot mount guest FAT filesystem"); return EFI_LOAD_ERROR; }
+    UINT8 *lbuf = NULL;
+    UINT64 lsize = 0;
+    if (!fat_load_file(&fat, loader_path, &lbuf, &lsize) || !lbuf) { fail("guest loader not found"); return EFI_LOAD_ERROR; }
+    serial_puts("OTCIBOOT-FAT-OK
+");
 
-    EFI_DEVICE_PATH_PROTOCOL *file_dp = FileDevicePath(ctx->handle, loader_path);
+    EFI_DEVICE_PATH_PROTOCOL *file_dp = FileDevicePath(li->DeviceHandle, loader_path);
     EFI_HANDLE child = NULL;
     st = uefi_call_wrapper(gBS->LoadImage, 6, FALSE, ImageHandle, file_dp, lbuf, (UINTN)lsize, &child);
     if (EFI_ERROR(st) || !child) { fail("load image failed"); return EFI_LOAD_ERROR; }

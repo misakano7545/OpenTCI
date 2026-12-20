@@ -34,6 +34,8 @@ for d in /sbin /usr/sbin /bin /usr/bin; do
 done
 [ -n "$found" ] || die "dmsetup missing from server image"
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
+chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
+cleanup_rootfs_mounts "$rootfs"
 
 install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network otci-tci
 
@@ -143,11 +145,9 @@ PubkeyAuthentication yes
 PasswordAuthentication no
 EOF
     fi
-    chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
     enable_service "$rootfs" sshd default
 fi
 
-cleanup_rootfs_mounts "$rootfs"
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "MisakaOS Server $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"

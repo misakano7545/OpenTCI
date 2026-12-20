@@ -34,6 +34,8 @@ for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
     [ -n "$found" ] || die "$bin missing from desktop image"
 done
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
+chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
+cleanup_rootfs_mounts "$rootfs"
 
 # TCI UEFI boot method: firmware boots OTCIBOOT.EFI which mounts the QCOW2
 # guest image as a block device and chainloads the guest boot loader.
@@ -111,11 +113,9 @@ PubkeyAuthentication yes
 PasswordAuthentication no
 EOF
     fi
-    chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
     enable_service "$rootfs" sshd default
 fi
 
-cleanup_rootfs_mounts "$rootfs"
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-desktop-rootfs-$VERSION-x86_64.tar.gz"
 
 kernel="$(find "$rootfs/boot" -maxdepth 1 -name 'vmlinuz*' | head -1)"
