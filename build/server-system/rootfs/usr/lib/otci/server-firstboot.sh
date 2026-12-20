@@ -14,6 +14,7 @@ if [ ! -s /data/upgrader-auth/client-token ]; then
 fi
 
 # UEFI variable access for server-side tooling when running on bare metal.
+mkdir -p /sys/firmware/efi/efivars
 mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
 
 # cgroup v2 is required by k3s; OpenRC normally mounts it, keep this idempotent.

@@ -7,6 +7,7 @@ mkdir -p /mnt/disk/config /mnt/disk/log /mnt/disk/download /mnt/disk/hook \
          /mnt/imgimport /mnt/imgexport /mnt/nbd /mnt/user /mnt/pagefile \
          /cow /run/otci /var/lib/otci-guesttool
 
+mkdir -p /sys/firmware/efi/efivars
 mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
 
 bootenv="$(sed -n 's/.*[[:space:]]bootenv=\([0-9][0-9]*\).*/\1/p' /proc/cmdline | head -1)"

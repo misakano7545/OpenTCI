@@ -177,6 +177,8 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 - **反向隧道 / 云端 SSE**：`internal/tunnel` 实现 WebSocket 反向隧道客户端与中继服务端（`/tunnel` 注册、`/relay/{clientId}/{tunnel}/...` 反向代理）。`POST /api/frpc/start` 建立连接（JSON 或 `OTCI_CLOUD_*` 配置），`GET /api/cloud-sse/status` 返回真实连接状态，`POST /api/cloud-sse/connect` 在配置 `OTCI_CLOUD_EVENT_URL` 时订阅云端 SSE 并广播到控制台事件总线。
 - **同传 / P2P 传输**：`internal/transfer` 提供 UDP 组播/单播同传（`SendFile`/`Listen`，分块包 + SHA-256 校验）与 HTTP 分片 P2P（`BuildManifest`/`Handler`/`Fetch`，逐块校验、坏种子自动换源、整文件校验）。`POST /api/celink/start` 带 `path` 时真实发送，`/api/celink/speed` 返回实时速率；`/api/image/task/distribute/start` 在源文件存在且配置 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时执行真实文件复制与校验。
 - **k3s 真实激活**：升级服务在 `OTCI_UPG_EXECUTION=1` 时将 `deployment.yaml` 写入 `OTCI_UPG_MANIFEST_PATH`、把 `image.tar` 复制到 `OTCI_UPG_IMAGES_DIR`（存在 `k3s` 时执行 `k3s ctr images import`）、通过 `rc-service k3s restart` / `systemctl restart k3s`（或 `OTCI_K3S_RESTART_CMD`）重启，并轮询 `OTCI_UPG_HEALTH_URL`（默认 `http://127.0.0.1:60088/hello`）确认健康；失败则任务失败且不切换版本，回滚同样重新激活并做健康检查。服务器系统 OpenRC 单元已设置上述变量。
+- **UEFI 直启 QCOW2**：`OTCIBOOT.EFI`（`build/uefi/`）由固件启动，内置 QCOW2（含差分 backing）与 FAT16/32 读取器，直接从 Guest 镜像加载 `\EFI\BOOT\BOOTX64.EFI`；`Test UEFI QCOW2 Boot` 工作流在 OVMF 中实际验证。
+- **真机验证工作流**：`Test VM (QEMU/OVMF)` 在 QEMU+OVMF 中启动服务器/云桌面 ISO，实测控制台、`otci-tci` 镜像管理、k3s 启动/镜像导入/重启、`efivarfs` 读写、组播自测与 kexec 切换。
 - **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。
 
 ## 安全说明

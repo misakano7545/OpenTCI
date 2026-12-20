@@ -4,7 +4,9 @@
 set -eu
 echo "== os"; cat /etc/os-release
 echo "== efivarfs write/read"
-otci-guesttool efivar set OtciTest 1
+mount | grep efivarfs || true
+ls /sys/firmware/efi/efivars | head -3
+otci-guesttool efivar set OtciTest 1 || cat /var/lib/otci-guesttool/state/efivar-last-error
 od -An -tx1 /sys/firmware/efi/efivars/OtciTest-8be4df61-93ca-11d2-aa0d-00e098032b8c
 otci-guesttool efivar get OtciTest
 echo "== multicast IGMP selftest"

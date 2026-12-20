@@ -161,9 +161,10 @@ func (a *Agent) setEfiVar(name, value string) error {
 	err := common.AtomicWriteFile(a.statePath("efivars.json"), blob, 0o644)
 	if dir := a.efivarDir(); common.PathExists(dir) {
 		if werr := writeEFIVarValue(dir, name, value); werr != nil {
-			// efivarfs can be read-only or immutable; the JSON mirror stays authoritative then.
 			_ = os.WriteFile(a.statePath("efivar-last-error"), []byte(werr.Error()), 0o644)
+			return werr
 		}
+		_ = os.Remove(a.statePath("efivar-last-error"))
 	}
 	return err
 }
