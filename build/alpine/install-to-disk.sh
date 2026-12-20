@@ -95,10 +95,10 @@ chroot "$ROOTMNT" grub-install --target=i386-pc --boot-directory=/boot "$TARGET"
 # 7. grub.cfg for the installed system (kernel/initrd stay on the root fs).
 VERSION=$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' "$ROOTMNT/etc/os-release" 2>/dev/null | head -1)
 DESKTOP=0
-CMDLINE="root=UUID=$UUID_ROOT rootfstype=ext4 rw console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 quiet panic=10"
+CMDLINE="root=UUID=$UUID_ROOT rootfstype=ext4 rw console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 panic=10"
 if grep -q '^ID=misakaos-desktop' "$ROOTMNT/etc/os-release" 2>/dev/null; then
     DESKTOP=1
-    CMDLINE="root=UUID=$UUID_ROOT rootfstype=ext4 rw bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 quiet panic=10"
+    CMDLINE="root=UUID=$UUID_ROOT rootfstype=ext4 rw bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 panic=10"
 fi
 cat > "$ROOTMNT/boot/grub/grub.cfg" <<EOF
 set timeout=3
