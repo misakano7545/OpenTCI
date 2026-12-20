@@ -46,9 +46,14 @@ for d in "$ESPDEV" "$ROOTDEV"; do
     [ -b "$d" ] || { echo "partition device missing: $d" >&2; exit 1; }
 done
 
-# 2. Filesystems.
-mkfs.vfat -F 32 -n OTCI-ESP "$ESPDEV" >/dev/null
-mkfs.ext4 -F -q -L otci-root "$ROOTDEV"
+# 2. Filesystems. UUIDs are generated here so the boot loader config never
+# depends on blkid being present (busybox blkid on the desktop image differs).
+UUID_ROOT=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+UUID_ROOT=$(printf '%s' "$UUID_ROOT" | awk '{print substr($0,1,8)"-"substr($0,9,4)"-"substr($0,13,4)"-"substr($0,17,4)"-"substr($0,21,12)}')
+ESP_ID=$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n' | tr 'a-f' 'A-F')
+UUID_ESP="${ESP_ID%????}-${ESP_ID#????}"
+mkfs.vfat -F 32 -n OTCI-ESP -i "$ESP_ID" "$ESPDEV" >/dev/null
+mkfs.ext4 -F -q -L otci-root -U "$UUID_ROOT" "$ROOTDEV"
 
 # 3. Copy the live root filesystem.
 ROOTMNT=/mnt/otci-target
@@ -66,9 +71,7 @@ rm -f "$ROOTMNT"/data/console/local.db* "$ROOTMNT"/data/imgservice/imgservice.db
 mkdir -p "$ROOTMNT/boot/efi" "$ROOTMNT/proc" "$ROOTMNT/sys" "$ROOTMNT/dev" "$ROOTMNT/run"
 mount -t vfat "$ESPDEV" "$ROOTMNT/boot/efi"
 
-# 4. fstab from UUIDs.
-UUID_ROOT=$(blkid -s UUID -o value "$ROOTDEV")
-UUID_ESP=$(blkid -s UUID -o value "$ESPDEV")
+# 4. fstab from the generated UUIDs.
 cat > "$ROOTMNT/etc/fstab" <<EOF
 UUID=$UUID_ROOT /          ext4 defaults,noatime 0 1
 UUID=$UUID_ESP  /boot/efi  vfat defaults,noatime 0 2
