@@ -5,10 +5,14 @@ set -eu
 echo "== os"; cat /etc/os-release
 echo "== efivarfs write/read"
 mount | grep efivarfs || true
-ls /sys/firmware/efi/efivars | head -3
-otci-guesttool efivar set OtciTest 1 || cat /var/lib/otci-guesttool/state/efivar-last-error
-od -An -tx1 /sys/firmware/efi/efivars/OtciTest-8be4df61-93ca-11d2-aa0d-00e098032b8c
-otci-guesttool efivar get OtciTest
+ls /sys/firmware/efi/efivars | head -5
+# Write an existing OVMF variable (BootOrder, attrs NV|BS|RT) and read it back.
+VDIR=/sys/firmware/efi/efivars
+VGUID=8be4df61-93ca-11d2-aa0d-00e098032b8c
+otci-guesttool efivar set BootOrder 42
+od -An -tx1 "$VDIR/BootOrder-$VGUID"
+otci-guesttool efivar get BootOrder || true
+ls "$VDIR/BootOrder-$VGUID" >/dev/null
 echo "== multicast IGMP selftest"
 otci-guesttool selftest multicast --group 239.10.10.10 --port 47777
 echo "== kexec switch"
