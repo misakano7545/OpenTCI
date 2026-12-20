@@ -49,6 +49,7 @@ VERSION_ID="$VERSION"
 PRETTY_NAME="MisakaOS Desktop $VERSION"
 HOME_URL="https://github.com/misakano7545/OpenTCI"
 EOF
+log "OS: $(grep '^PRETTY_NAME=' "$rootfs/etc/os-release")"
 if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; then
     printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
 fi
