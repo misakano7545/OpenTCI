@@ -24,7 +24,6 @@ rootfs_apk_add "$rootfs" \
     qemu-system-x86_64 qemu-img ovmf device-mapper util-linux e2fsprogs dosfstools parted shadow \
     openssh openssl iptables ip6tables ifupdown-ng kmod \
     "samba?" "nbd?"
-cleanup_rootfs_mounts "$rootfs"
 # The server manages TCI images (create base, diff overlay, restore) and runs QEMU VMs.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd; do
     [ -x "$rootfs/usr/bin/$bin" ] || die "$bin missing from server image"
@@ -148,6 +147,7 @@ EOF
     enable_service "$rootfs" sshd default
 fi
 
+cleanup_rootfs_mounts "$rootfs"
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "MisakaOS Server $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"

@@ -24,7 +24,6 @@ rootfs_apk_add "$rootfs" \
     qemu-system-x86_64 qemu-img ovmf device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "dbus?"
-cleanup_rootfs_mounts "$rootfs"
 # QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
 # virtual disk, kexec switches into the guest kernel without a firmware reboot.
 for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
@@ -116,6 +115,7 @@ EOF
     enable_service "$rootfs" sshd default
 fi
 
+cleanup_rootfs_mounts "$rootfs"
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-desktop-rootfs-$VERSION-x86_64.tar.gz"
 
 kernel="$(find "$rootfs/boot" -maxdepth 1 -name 'vmlinuz*' | head -1)"

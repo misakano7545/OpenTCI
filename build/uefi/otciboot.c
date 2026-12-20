@@ -240,8 +240,7 @@ static void serial_hex(const char *tag, const UINT8 *b, UINTN n) {
     static const char hexd[] = "0123456789abcdef";
     serial_puts(tag);
     for (UINTN i = 0; i < n; i++) { outb(COM1, hexd[b[i] >> 4]); outb(COM1, hexd[b[i] & 15]); }
-    serial_puts("
-");
+    serial_puts("\n");
 }
 
 static void serial_path(const char *tag, const CHAR16 *p) {
@@ -387,8 +386,7 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
         EFI_HANDLE *hs = NULL; UINTN cnt = 0; EFI_GUID sg = gSimpleFsGuid;
         uefi_call_wrapper(gBS->LocateHandleBuffer, 5, ByProtocol, &sg, NULL, &cnt, &hs);
         serial_puts("OTCIBOOT-FSCOUNT "); { char nb[16]; int l = 0; UINTN v = cnt; if (v == 0) nb[l++] = '0'; while (v) { nb[l++] = '0' + (v % 10); v /= 10; } while (l--) outb(COM1, nb[l]); }
-        serial_puts("
-");
+        serial_puts("\n");
         if (hs) FreePool(hs);
         fail("guest file system not mounted by firmware");
         return EFI_LOAD_ERROR;
