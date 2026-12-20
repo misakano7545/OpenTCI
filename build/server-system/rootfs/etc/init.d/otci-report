@@ -1,0 +1,9 @@
+#!/sbin/openrc-run
+description="Write network and sshd status to the serial console"
+
+command="/usr/lib/otci/boot-report.sh"
+command_background="no"
+
+depend() {
+    after networking sshd otci-firstboot
+}

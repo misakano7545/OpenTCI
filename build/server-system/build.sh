@@ -90,7 +90,7 @@ for svc in bootmisc hostname hwclock modules networking seedrng syslog urandom s
         ln -sf "/etc/init.d/$svc" "$rootfs/etc/runlevels/boot/$svc"
     fi
 done
-for svc in otci-firstboot otci-imgservice otci-upgrader otci-console k3s; do
+for svc in otci-firstboot otci-imgservice otci-upgrader otci-console otci-report k3s; do
     enable_service "$rootfs" "$svc" default
 done
 
