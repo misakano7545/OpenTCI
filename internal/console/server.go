@@ -19,7 +19,10 @@ import (
 	"time"
 
 	"github.com/misakano7545/OpenTCI/internal/common"
+	"github.com/misakano7545/OpenTCI/internal/pxe"
 	"github.com/misakano7545/OpenTCI/internal/routes"
+	"github.com/misakano7545/OpenTCI/internal/transfer"
+	"github.com/misakano7545/OpenTCI/internal/tunnel"
 )
 
 // Config holds runtime settings for the console.
@@ -138,8 +141,11 @@ type Server struct {
 	discoveryOn bool
 	discoveryCh chan struct{}
 
-	celinkMu sync.Mutex
-	celink   celinkState
+	celinkMu     sync.Mutex
+	celink       celinkState
+	celinkSnd    *transfer.Sender
+	celinkCancel context.CancelFunc
+	celinkStart  time.Time
 
 	shareMu sync.Mutex
 
@@ -150,10 +156,15 @@ type Server struct {
 
 	dhcpMu   sync.Mutex
 	dhcpOn   bool
+	dhcpSrv  *pxe.DHCPServer
 	pxeMu    sync.Mutex
 	pxeState map[string]any
+	services networkServices
 	frpMu    sync.Mutex
 	frpOn    bool
+	tunnelW  *tunnel.Client
+	cloudMu  sync.Mutex
+	cloudCn  context.CancelFunc
 	sseMu    sync.Mutex
 	sseConns map[chan string]struct{}
 

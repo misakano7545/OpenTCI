@@ -19,28 +19,35 @@
 - 配网工具：IPv4/掩码/网关/DNS 校验、Alpine interfaces 与 resolv.conf 生成、备份与标记文件、dry-run。
 - Alpine 构建脚本：rootfs 安装、OpenRC 单元链接、initramfs 打包、GRUB ISO 生成。
 
-## 3. 有意简化或依赖外部环境的部分
+## 3. 已实现的系统级能力与剩余边界
 
-以下能力保留了接口、状态与配置产出，但没有在 Go 进程内实现完整的系统守护进程（避免在无特权环境产生副作用）：
+以下能力已从接口/状态编排升级为真实实现，并各有自动化测试：
 
-| 能力 | 当前实现 | 升级路径 |
+| 能力 | 实现 | 测试 |
 |---|---|---|
-| PXE / TFTP / DHCP 实际网络服务 | 控制台记录配置并生成 `runtime-context.json`、`dhcp-config.json`，维护运行状态 | 在服务器系统镜像中接入 `dnsmasq`/专用 DHCP 服务，读取这些配置文件 |
-| 内网穿透 / 云端 SSE | 状态机与配置接口；不建立真实云端连接 | 接入 frpc 类客户端并读取托管配置 |
-| 终端指令下发 | 校验收件人并记录审计/返回 taskId；不保持长连接推送 | 在控制台增加 WS 客户端池连接到 GuestTool `:12377/signal` |
-| EFI 变量与固件 OTA | GuestTool 以 `<dataDir>/state/efivars.json` 模拟变量；桌面系统只解析 `bootenv` 并输出决策 | 在真机接入 `/sys/firmware/efi/efivars` 与分区脚本 |
-| 镜像还原/差分删除 | GuestTool 写 pending reset 与 `BootHostForceOnce` 状态；不直接删除物理盘差分文件 | 在桌面系统中挂载数据盘执行 `rm-diff` 类脚本 |
-| 同传/镜像下发传输 | 控制台任务进度为任务池模拟；不真正推流 | 接入真实传输引擎（P2P/多播） |
-| 服务器 k3s 升级执行 | 默认只记录并暂存 release；`OTCI_UPG_EXECUTION=1` 时才复制镜像/清单并调用 `systemctl restart k3s` | 在服务器系统镜像中安装 k3s 并配置 systemd 单元 |
-| 控制台默认激活 | 本地激活码由 `OpenTCI:` + 网卡 MAC 独立派生；托管模式默认已激活；可用 `OTCI_ACTIVATION_BYPASS=1` | 替换为实际授权系统 |
+| DHCP / TFTP / PXE | `internal/pxe`：DHCPv4 地址池与租约（DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/INFORM、PXE 66/67 选项、广播/单播/中继回复）；TFTP RRQ、blksize/tsize 协商、路径越界拒绝；控制台 `/api/dhcp/start|end`、`/api/pxe/start|stop` 真实监听 67/69/18923（可覆盖） | `internal/pxe/pxe_test.go`、`internal/console/infra_test.go` |
+| 反向隧道 / 云端 SSE | `internal/tunnel`：WebSocket 客户端（注册、流复用、自动重连）与中继服务端（`/tunnel`、`/relay/{clientId}/{tunnel}/...` HTTP 反代）；`/api/frpc/start|stop`、`/api/cloud-sse/status|connect|sync` 接入真实连接与 SSE 订阅 | `internal/tunnel/tunnel_test.go`、`internal/console/infra_test.go` |
+| 同传 / P2P | `internal/transfer`：UDP 组播/单播分块同传 + SHA-256 校验；HTTP 分片 P2P（manifest、逐块校验、坏源切换、整文件校验）；`/api/celink/start|speed|end` 真实发送并统计速率；镜像下发任务在源文件与目标目录确定时执行真实复制与校验 | `internal/transfer/transfer_test.go`、`internal/console/infra_test.go` |
+| k3s 真实激活 | 升级服务 `OTCI_UPG_EXECUTION=1`：写入 deployment 清单、复制 image.tar（存在 k3s 时 `k3s ctr images import`）、`rc-service k3s restart` / `systemctl restart k3s` / `OTCI_K3S_RESTART_CMD`、轮询 `OTCI_UPG_HEALTH_URL`；失败不改安装状态，回滚重新激活并体检 | `internal/upgrader/upgrader_test.go`（执行/健康/回滚） |
+| EFI 变量与差分还原 | GuestTool 读写 `/sys/firmware/efi/efivars/<Name>-<GUID>`（属性位 + 数据，目录可用 `OTCI_GT_EFIVARS_DIR` 覆盖），不可写时回退 JSON 镜像；`method.device.restore` 在 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 时删除 `*.diff`/`*.delta`/`diff_*`；`restore-apply` 与桌面 `boot-prepare.sh` 清除 pending reset 并清理差分 | `internal/guesttool/guesttool_test.go` |
+
+仍保留的简化/外部依赖：
+
+| 能力 | 当前实现 | 说明 |
+|---|---|---|
+| 终端指令下发 | 控制台校验签名、记录审计并返回 taskId；不维持到终端的常驻 WS 连接池 | 需要在控制台加 WS 广播客户端池；GuestTool 侧 `:12377/signal` 已就绪 |
+| PXE 引导文件 | TFTP/HTTP 根为空目录，由运维放入内核/initrd/GRUB 文件 | 引导文件属于部署内容，不随代码生成 |
+| 服务器 k3s 二进制与容器运行时 | Alpine 镜像未内置 k3s 与镜像仓库，`k3s ctr images import` 仅在检测到 `k3s` 时执行 | 需在服务器系统上安装 k3s 并让 `OTCI_K3S_BIN` 可执行 |
+| 启动差分还原的真实分区布局 | 删除数据盘顶层差分文件；不做分区扩容/镜像写回 | 真机分区脚本（qemu-img/nbd 写回）仍属部署定制 |
+| 控制台默认激活 | 本地激活码由 `OpenTCI:` + 网卡 MAC 独立派生；托管模式默认已激活 | 替换为实际授权系统 |
 
 ## 4. 未在本机验证的部分
 
-- Alpine 系统镜像构建脚本已通过语法检查，但未在本地 Docker 中实际执行完整 ISO 构建与启动（本机 Docker 守护进程未运行）；需要 GitHub Actions 或本机启动 Docker 后验证。
-- 真实 QEMU 开机、VNC 画面输出、GRUB 引导与硬件驱动依赖目标环境，未做真机试运行。
-- 真实 k3s、Samba、OVMF、NBD 等可选软件包是否在特定 Alpine 版本仓库中可用由构建脚本的 optional 机制容错，未逐包核实。
+- Alpine 系统镜像构建脚本已在 GitHub Actions 中完整执行并产出 ISO（服务器 151 MB、云桌面 223 MB），但未在本机 Docker 中运行。
+- 真实 QEMU 开机、VNC 画面输出、GRUB 引导、真实固件环境下的 efivarfs 写入与主机含多网卡/路由的 DHCP 广播未做真机试运行。
+- 真实 k3s 集群上的 `rc-service k3s restart` 与镜像导入未实测（测试用假的 restart 命令与本地健康端点覆盖流程）。
 - 未与原始客户端/固件做线级互操作测试；协议方法名、路径与字段按清单实现，算法与默认值属于独立实现。
-
+- 真实网络中的组播（IGMP）未在测试环境覆盖，测试使用同协议栈的单播投递路径。
 ## 5. 安全说明
 
 - 默认管理员口令 `admin` 仅用于初始化，请通过 `OTCI_ADMIN_PASSWORD` 覆盖。

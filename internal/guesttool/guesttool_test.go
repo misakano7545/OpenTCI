@@ -49,6 +49,11 @@ func TestDecideBootMode(t *testing.T) {
 
 func newTestAgent(t *testing.T) *Agent {
 	t.Helper()
+	return newTestAgentCfg(t, nil)
+}
+
+func newTestAgentCfg(t *testing.T, mutate func(*Config)) *Agent {
+	t.Helper()
 	dir := t.TempDir()
 	cfg := DefaultConfig()
 	cfg.DataDir = filepath.Join(dir, "data")
@@ -58,6 +63,9 @@ func newTestAgent(t *testing.T) *Agent {
 	cfg.HTTPAddr = "127.0.0.1:0"
 	cfg.SignalAddr = "127.0.0.1:0"
 	cfg.AbilityAddr = "127.0.0.1:0"
+	if mutate != nil {
+		mutate(&cfg)
+	}
 	a, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -227,5 +235,77 @@ func TestAgentSignalWebSocket(t *testing.T) {
 	}
 	if !fileExists(filepath.Join(a.cfg.CowDir, ".tci_pending_reset")) {
 		t.Fatal("restore via ws did not set pending reset")
+	}
+}
+
+func TestEFIVarfsAndDiskRestore(t *testing.T) {
+	efiDir := t.TempDir()
+	t.Setenv("OTCI_GT_EFIVARS_DIR", efiDir)
+	a := newTestAgentCfg(t, func(c *Config) { c.AllowSystemActions = true })
+	base := filepath.Join(a.cfg.DiskDir, "base.qcow2")
+	diff := filepath.Join(a.cfg.DiskDir, "overlay.diff")
+	if err := os.WriteFile(base, []byte("base"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(diff, []byte("delta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Dispatch("method.device.restore", map[string]any{})
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if res["simulated"] != false || res["deletedDiffs"].(int) != 1 {
+		t.Fatalf("restore result = %v", res)
+	}
+	if fileExists(diff) {
+		t.Fatal("diff file was not removed")
+	}
+	if !fileExists(base) {
+		t.Fatal("base image must be kept")
+	}
+	// The real efivarfs entry carries the attribute header and the value bytes.
+	raw, err := os.ReadFile(filepath.Join(efiDir, "BootHostForceOnce-"+efiVarGUID))
+	if err != nil {
+		t.Fatalf("efivar not written: %v", err)
+	}
+	if len(raw) != 5 || raw[0] != 0x07 || raw[1] != 0 || raw[2] != 0 || raw[3] != 0 || string(raw[4:]) != "1" {
+		t.Fatalf("efivar payload = %v", raw)
+	}
+	// Firmware-side variable values override the JSON cache.
+	guest := append([]byte{0x07, 0, 0, 0}, []byte("1")...)
+	if err := os.WriteFile(filepath.Join(efiDir, "BootGuestOS-"+efiVarGUID), guest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := a.EFIVar("BootGuestOS"); !ok || v != "1" {
+		t.Fatalf("EFIVar = %q %v", v, ok)
+	}
+	if got, ok := a.Dispatch("method.baseInfo", nil); ok != nil {
+		t.Fatalf("baseInfo: %v", got)
+	}
+
+	// Boot-time restore apply clears the pending flag and remaining diffs.
+	if err := os.WriteFile(filepath.Join(a.cfg.DiskDir, "x.delta"), []byte("d"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.RunRestoreApply()
+	if err != nil || out["deletedDiffs"].(int) != 1 || out["hadPendingReset"] != true {
+		t.Fatalf("restore apply = %v %v", out, err)
+	}
+	if fileExists(filepath.Join(a.cfg.CowDir, ".tci_pending_reset")) {
+		t.Fatal("pending flag not cleared")
+	}
+
+	// Dry-run mode keeps files intact.
+	a2 := newTestAgentCfg(t, nil)
+	diff2 := filepath.Join(a2.cfg.DiskDir, "keep.diff")
+	if err := os.WriteFile(diff2, []byte("d"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := a2.Dispatch("method.device.restore", map[string]any{})
+	if err != nil || res2["simulated"] != true {
+		t.Fatalf("dry-run restore = %v %v", res2, err)
+	}
+	if !fileExists(diff2) {
+		t.Fatal("dry-run restore removed diff file")
 	}
 }

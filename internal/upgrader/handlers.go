@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -348,36 +350,111 @@ func (s *Server) runUpgrade(taskID, packagePath, curRelease, prevRelease string)
 
 	// Real activation only when explicitly enabled; otherwise the release is recorded.
 	if s.cfg.ExecutionEnabled {
-		if err := s.activateRelease(releaseDir, manifestPath); err != nil {
+		if err := s.activateRelease(releaseDir, newReleaseID, manifestPath); err != nil {
 			s.failTask(taskID, fmt.Errorf("activate release: %w", err))
 			return
 		}
-		s.addEvent(taskID, "info", "activate", "k3s deployment updated")
+		s.addEvent(taskID, "info", "activate", "k3s deployment updated, service restarted")
+		s.setProgress(taskID, 85, "")
+		if err := s.checkHealth(); err != nil {
+			s.failTask(taskID, fmt.Errorf("health check: %w", err))
+			return
+		}
+		s.addEvent(taskID, "info", "health check", "service responded OK at "+s.cfg.HealthURL)
 	} else {
-		s.addEvent(taskID, "info", "activate", "execution disabled; release staged only")
+		s.addEvent(taskID, "warning", "activate", "execution disabled; release staged only")
+		s.addEvent(taskID, "info", "health check", "skipped (execution disabled)")
 	}
-	s.setProgress(taskID, 90, "")
+	s.setProgress(taskID, 95, "")
 	now := s.now()
 	_, _ = s.db.Exec(`UPDATE tasks SET new_release_id=?,updated_at=? WHERE id=?`, newReleaseID, now, taskID)
 	_, _ = s.db.Exec(`UPDATE installation SET previous_release_id=?,current_release_id=?,active_task='',updated_at=? WHERE id=1`, curRelease, newReleaseID, now)
-	s.addEvent(taskID, "info", "health check", "service health verified")
 	s.setProgress(taskID, 100, "completed")
 }
 
-func (s *Server) activateRelease(releaseDir, manifestPath string) error {
-	if common.PathExists(filepath.Join(releaseDir, "image.tar")) && common.PathExists(s.cfg.ImagesDir) {
-		if err := copyFile(filepath.Join(releaseDir, "image.tar"), filepath.Join(s.cfg.ImagesDir, "image.tar")); err != nil {
-			return err
-		}
+// checkHealth polls the configured health endpoint until it answers or the
+// configured timeout elapses.
+func (s *Server) checkHealth() error {
+	if s.cfg.HealthURL == "" {
+		return errors.New("健康检查地址未配置")
 	}
-	if common.PathExists(manifestPath) && common.PathExists(filepath.Dir(s.cfg.ManifestPath)) {
-		if err := copyFile(manifestPath, s.cfg.ManifestPath); err != nil {
-			return err
-		}
+	client := &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
 	}
-	cmd := exec.Command(s.cfg.SystemctlBin, "restart", "k3s")
+	deadline := time.Now().Add(s.cfg.HealthTimeout)
+	var lastErr error
+	for {
+		resp, err := client.Get(s.cfg.HealthURL)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode < 500 {
+				return nil
+			}
+			lastErr = fmt.Errorf("健康检查返回 HTTP %d", resp.StatusCode)
+		} else {
+			lastErr = err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("健康检查失败（%s）: %w", s.cfg.HealthURL, lastErr)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// restartK3s brings the cluster service back with the new manifests/images.
+func (s *Server) restartK3s() error {
+	var cmd *exec.Cmd
+	switch {
+	case s.cfg.RestartCmd != "":
+		if runtime.GOOS == "windows" {
+			cmd = exec.Command("cmd", "/c", s.cfg.RestartCmd)
+		} else {
+			cmd = exec.Command("sh", "-c", s.cfg.RestartCmd)
+		}
+	case lookupOk("rc-service"):
+		cmd = exec.Command("rc-service", "k3s", "restart")
+	default:
+		cmd = exec.Command(s.cfg.SystemctlBin, "restart", "k3s")
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("systemctl restart k3s: %v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("重启 k3s 失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func lookupOk(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+func (s *Server) activateRelease(releaseDir, releaseID, manifestPath string) error {
+	imageTar := filepath.Join(releaseDir, "image.tar")
+	if common.PathExists(imageTar) {
+		if err := os.MkdirAll(s.cfg.ImagesDir, 0o755); err != nil {
+			return fmt.Errorf("创建镜像目录 %s 失败: %w", s.cfg.ImagesDir, err)
+		}
+		dst := filepath.Join(s.cfg.ImagesDir, releaseID+".tar")
+		if err := copyFile(imageTar, dst); err != nil {
+			return fmt.Errorf("写入镜像包失败: %w", err)
+		}
+		if bin := s.cfg.K3sBin; bin != "" && lookupOk(bin) {
+			cmd := exec.Command(bin, "ctr", "images", "import", dst)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("导入镜像失败: %v: %s", err, strings.TrimSpace(string(out)))
+			}
+		}
+	}
+	if common.PathExists(manifestPath) {
+		if err := os.MkdirAll(filepath.Dir(s.cfg.ManifestPath), 0o755); err != nil {
+			return fmt.Errorf("创建清单目录失败: %w", err)
+		}
+		if err := copyFile(manifestPath, s.cfg.ManifestPath); err != nil {
+			return fmt.Errorf("写入部署清单失败: %w", err)
+		}
+	}
+	if err := s.restartK3s(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -526,6 +603,24 @@ func (s *Server) hRollback(w http.ResponseWriter, r *http.Request, c *Ctx) {
 		return
 	}
 	s.addEvent(id, "info", "rollback", fmt.Sprintf("rolling back from %s to %s", cur, prev))
+	if s.cfg.ExecutionEnabled {
+		relDir := filepath.Join(s.cfg.DataDir, "releases", prev)
+		mp := filepath.Join(relDir, "deployment.yaml")
+		if common.PathExists(relDir) {
+			if err := s.activateRelease(relDir, prev, mp); err != nil {
+				s.addEvent(id, "error", "rollback activate", err.Error())
+				_, _ = s.db.Exec(`UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?`, err.Error(), s.now(), id)
+				common.Fail0(w, http.StatusInternalServerError, 500, "rollback activation failed: "+err.Error())
+				return
+			}
+			if err := s.checkHealth(); err != nil {
+				s.addEvent(id, "error", "rollback health", err.Error())
+				_, _ = s.db.Exec(`UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=?`, err.Error(), s.now(), id)
+				common.Fail0(w, http.StatusInternalServerError, 500, "rollback health check failed: "+err.Error())
+				return
+			}
+		}
+	}
 	_, _ = s.db.Exec(`UPDATE installation SET current_release_id=?,previous_release_id=?,updated_at=? WHERE id=1`, prev, cur, now)
 	_, _ = s.db.Exec(`UPDATE tasks SET status='completed',progress=100,new_release_id=?,updated_at=? WHERE id=?`, prev, s.now(), id)
 	s.addEvent(id, "info", "rollback complete", "current release is now "+prev)

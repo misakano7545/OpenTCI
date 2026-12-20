@@ -29,6 +29,12 @@ mode="$(sed -n 's/.*"mode":"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | he
 printf '%s\n' "${mode:-normal}" > /run/otci/boot-mode
 printf '%s\n' "$bootenv" > /run/otci/bootenv
 
+# Apply a pending restore: drop delta files and clear the request flag.
+if [ -f /cow/.tci_pending_reset ]; then
+    find /mnt/disk -maxdepth 1 -type f \( -name '*.diff' -o -name '*.delta' -o -name 'diff_*' \) -delete 2>/dev/null || true
+    rm -f /cow/.tci_pending_reset
+fi
+
 # Device name stored on the data disk, when present.
 if [ -s /mnt/disk/config/device-name ]; then
     hostname "$(cat /mnt/disk/config/device-name)" 2>/dev/null || true

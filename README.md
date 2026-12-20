@@ -91,6 +91,14 @@ OTCI_GT_COW_DIR=/tmp/otci-cow OTCI_GT_CONSOLE_URL=http://127.0.0.1:33633 ./dist/
 | `OTCI_ADMIN_PASSWORD` | `admin` | 首次初始化管理员账号时的密码 |
 | `OTCI_TLS=1` | 关 | 控制台启用 HTTPS（自签证书写入 `<dataDir>/tls/`） |
 | `OTCI_SIGN_KEY` | `opentci-console` | 终端指令签名密钥 |
+| `OTCI_DHCP_LISTEN` | `0.0.0.0:67` | 内置 DHCP 服务监听地址（需要特权端口权限） |
+| `OTCI_TFTP_LISTEN` | `0.0.0.0:69` | 内置 TFTP 服务监听地址 |
+| `OTCI_PXE_HTTP_LISTEN` | `0.0.0.0:18923` | PXE HTTP 文件服务监听地址 |
+| `OTCI_CLOUD_URL` | 空 | 反向隧道服务端地址（`ws://host/tunnel`） |
+| `OTCI_CLOUD_TOKEN` / `OTCI_CLOUD_ID` | 空 / 主机名 | 隧道鉴权令牌 / 节点 ID |
+| `OTCI_CLOUD_TUNNELS` | `console=127.0.0.1:33633` | 隧道映射 `name=host:port,...` |
+| `OTCI_CLOUD_EVENT_URL` / `OTCI_CLOUD_SYNC_URL` | 空 | 云端 SSE 事件流 / 同步接口地址 |
+| `OTCI_DISTRIBUTE_DIR` | `<dataDir>/distribute` | 镜像下发任务的本地目标根目录 |
 
 控制台 API 使用 `{code:"000000",message:"ok",data:...}` 响应封套；登录后通过 `Cookie: otci-token` 或 `token` 请求头鉴权。`/api/runmode`、`/open/*`、`/device/register` 等公开路由与其余 `/api/*` 的鉴权边界与原始行为一致。
 
@@ -99,13 +107,15 @@ OTCI_GT_COW_DIR=/tmp/otci-cow OTCI_GT_CONSOLE_URL=http://127.0.0.1:33633 ./dist/
 ```bash
 otci-guesttool serve                               # 启动信令 WS、本地 API、Ability
 otci-guesttool info                                # 输出设备信息 JSON
-otci-guesttool restore                             # 写 /cow/.tci_pending_reset 与 BootHostForceOnce=1
+otci-guesttool restore                             # 写 /cow/.tci_pending_reset、efivar BootHostForceOnce=1；开启真实动作时删除 *.diff
+otci-guesttool restore-apply                       # 清理差分文件并清除 pending reset 标志（启动脚本用）
 otci-guesttool reset                               # 仅写 pending reset 标志
+otci-guesttool efivar list|get <name>|set <name> <value>  # 读写 efivarfs（不可用时回退 JSON 镜像）
 otci-guesttool switch-image --version-id v1 --alias win11
 otci-guesttool bootmode --bootenv 1 --guest-status 0 --pending-reset
 ```
 
-终端真实开关机、清理分区等动作默认是 dry-run（记录状态并返回 accepted）；只有显式设置 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 才会执行宿主命令。
+终端真实开关机、差分清理等动作默认是 dry-run（记录状态并返回 accepted）；只有显式设置 `OTCI_GT_ALLOW_SYSTEM_ACTIONS=1` 才会执行宿主命令。EFI 变量默认写入 `/sys/firmware/efi/efivars`（可用 `OTCI_GT_EFIVARS_DIR` 覆盖），efivarfs 不可写时仍保留 `<dataDir>/state/efivars.json` 镜像。
 
 ## 服务器系统与云桌面系统（Alpine Linux）
 
@@ -158,6 +168,13 @@ docker run --rm --privileged -v "$PWD:/work" -w /work alpine:3.22 \
 | GuestTool | 信令 WS + 本地 API + Ability | 测试覆盖引导模式表、设备/还原/切换镜像/镜像枚举、HTTP/RPC、WebSocket 命令与 Ability 软件活动接口 |
 
 更细的模块与行为说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，兼容性与边界见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+## 系统级能力（真实服务）
+
+- **DHCP / TFTP / PXE**：`internal/pxe` 实现 DHCPv4（DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE/INFORM，含 PXE 66/67/next-server 选项与租约表）与 TFTP（RRQ、blksize/tsize 协商、路径越界拒绝）。控制台 `POST /api/dhcp/start|end`、`/api/pxe/start|stop` 真实监听端口（默认 67 / 69 / 18923，可用 JSON 的 `listen`、`tftpListen`、`httpListen` 覆盖），PXE 同时启动 HTTP 文件服务。
+- **反向隧道 / 云端 SSE**：`internal/tunnel` 实现 WebSocket 反向隧道客户端与中继服务端（`/tunnel` 注册、`/relay/{clientId}/{tunnel}/...` 反向代理）。`POST /api/frpc/start` 建立连接（JSON 或 `OTCI_CLOUD_*` 配置），`GET /api/cloud-sse/status` 返回真实连接状态，`POST /api/cloud-sse/connect` 在配置 `OTCI_CLOUD_EVENT_URL` 时订阅云端 SSE 并广播到控制台事件总线。
+- **同传 / P2P 传输**：`internal/transfer` 提供 UDP 组播/单播同传（`SendFile`/`Listen`，分块包 + SHA-256 校验）与 HTTP 分片 P2P（`BuildManifest`/`Handler`/`Fetch`，逐块校验、坏种子自动换源、整文件校验）。`POST /api/celink/start` 带 `path` 时真实发送，`/api/celink/speed` 返回实时速率；`/api/image/task/distribute/start` 在源文件存在且配置 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时执行真实文件复制与校验。
+- **k3s 真实激活**：升级服务在 `OTCI_UPG_EXECUTION=1` 时将 `deployment.yaml` 写入 `OTCI_UPG_MANIFEST_PATH`、把 `image.tar` 复制到 `OTCI_UPG_IMAGES_DIR`（存在 `k3s` 时执行 `k3s ctr images import`）、通过 `rc-service k3s restart` / `systemctl restart k3s`（或 `OTCI_K3S_RESTART_CMD`）重启，并轮询 `OTCI_UPG_HEALTH_URL`（默认 `http://127.0.0.1:60088/hello`）确认健康；失败则任务失败且不切换版本，回滚同样重新激活并做健康检查。服务器系统 OpenRC 单元已设置上述变量。
 
 ## 安全说明
 

@@ -69,7 +69,15 @@
 - 应用：备份现有 `/etc/network/interfaces` 到 `/var/lib/otci-network/backups/<时间>/`，原子写配置与 `resolv.conf`，调用 `ip`/`ifdown`/`udhcpc`（dry-run 不执行），写 `/etc/otci/.network-configured`。
 - `--root`/`OTCI_NET_ROOT` 可用于测试或镜像内 chroot；`--dry-run` 只校验并写文件。
 
-## 7. 进程与构建关系
+## 7. 系统级模块实现
+
+- `internal/pxe`：DHCPv4 服务（地址池/租约/NAK/PXE 选项，广播与中继回复，SO_BROADCAST 启停）与 TFTP 服务（OACK、blksize/tsize、重传、越界拒绝）。控制台 `/api/dhcp/*` 与 `/api/pxe/*` 直接启动这些监听器，并把实际监听地址写入 `pxe/runtime-context.json`。
+- `internal/tunnel`：`Client` 通过 `/tunnel` 注册隧道名称并接收 `open/data/close` 帧，连到本地 `name -> host:port`；`Server` 提供 `/relay/{clientId}/{tunnel}/...` 的 HTTP 反向代理与 `Open()` 原始 TCP 流。控制台把 `/api/frpc/*`、`/api/cloud-sse/*` 接到该客户端，并可将云端 SSE 事件转发到控制台 `/sse` 事件总线。
+- `internal/transfer`：`Sender`/`Receiver` 用 UDP 组播或单播发送/接收带会话号的分块文件并在接收端做 SHA-256 校验；`BuildManifest`/`Handler`/`Fetch` 提供 HTTP 分片 P2P（逐块哈希校验、多源回退）。控制台 `/api/celink/*` 与镜像下发任务使用这两个引擎。
+- 升级服务激活链：清单 → 镜像包 → `rc-service`/`systemctl` 重启 → 健康检查（`OTCI_UPG_HEALTH_URL`）；回滚复用同一激活函数。
+- GuestTool EFI：`efivars.go` 直接操作 efivarfs（4 字节属性头 + 值），JSON 镜像保留为回退；还原动作删除数据盘差分文件，桌面 `boot-prepare.sh` 在启动时清理并清除标记。
+
+## 8. 进程与构建关系
 
 - 所有 Go 组件共用 `internal/common`：JSON 封套、SQLite 打开（WAL、单连接、busy timeout）、原子写文件、随机 ID/UUID、密码哈希、HMAC 签名、本机 IP/MAC。
 - `internal/routes/routes.go` 为路由清单数据，三个服务启动时校验注册数等于清单条目数，缺失会直接启动失败。

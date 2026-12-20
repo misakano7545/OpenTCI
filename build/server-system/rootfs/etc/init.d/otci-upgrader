@@ -15,6 +15,9 @@ export OTCI_UPG_LISTEN="0.0.0.0:60180"
 export OTCI_UPG_TLS_CERT="/data/upgrader/tls/server.crt"
 export OTCI_UPG_TLS_KEY="/data/upgrader/tls/server.key"
 export OTCI_UPG_BUILD_ENV="prod"
+export OTCI_UPG_EXECUTION="1"
+export OTCI_K3S_BIN="/usr/local/bin/k3s"
+export OTCI_UPG_HEALTH_URL="http://127.0.0.1:60088/hello"
 
 depend() {
     need net

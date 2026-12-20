@@ -2,6 +2,7 @@ package console
 
 import (
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -768,15 +769,37 @@ func (s *Server) defaultTransfer() string {
 	return "celink"
 }
 
-func (s *Server) newTask(kind string, payload map[string]any, steps int) *Task {
-	if steps <= 0 {
-		steps = 8
-	}
+func (s *Server) newBlankTask(kind string, payload map[string]any) *Task {
 	now := common.Now()
 	t := &Task{ID: common.RandomID(10), Kind: kind, Status: "queued", Progress: 0, Payload: payload, CreatedAt: now, UpdatedAt: now}
 	s.tasksMu.Lock()
 	s.tasks[t.ID] = t
 	s.tasksMu.Unlock()
+	return t
+}
+
+func (s *Server) updateTask(id string, fn func(t *Task)) {
+	s.tasksMu.Lock()
+	t := s.tasks[id]
+	if t != nil {
+		fn(t)
+		t.UpdatedAt = common.Now()
+	}
+	var snap Task
+	if t != nil {
+		snap = *t
+	}
+	s.tasksMu.Unlock()
+	if t != nil {
+		s.broadcast("image-task", snap)
+	}
+}
+
+func (s *Server) newTask(kind string, payload map[string]any, steps int) *Task {
+	if steps <= 0 {
+		steps = 8
+	}
+	t := s.newBlankTask(kind, payload)
 	go func() {
 		tick := time.NewTicker(150 * time.Millisecond)
 		defer tick.Stop()
@@ -843,14 +866,176 @@ func (s *Server) hDistributeStart(w http.ResponseWriter, r *http.Request, c *Ctx
 		common.Fail(w, http.StatusConflict, "409002", errors.New("PLAN_EXPIRED"))
 		return
 	}
+	src := common.Str(c.JSON, "imagePath")
+	if src == "" {
+		if name := common.Str(plan, "imageName"); name != "" {
+			if full, err := safeRel(s.imageRoot(), name); err == nil {
+				src = full
+			}
+		}
+	}
+	baseDir := common.FirstNonEmpty(common.Str(c.JSON, "targetDir"), os.Getenv("OTCI_DISTRIBUTE_DIR"))
+	if src != "" && baseDir != "" {
+		if st, err := os.Stat(src); err == nil && !st.IsDir() {
+			dirs := distributeTargetDirs(baseDir, c.JSON["devices"])
+			payload := map[string]any{"plan": plan, "source": src, "targets": dirs}
+			t := s.newBlankTask("distribute", payload)
+			go s.runDistribute(t.ID, src, dirs)
+			common.OK(w, map[string]any{"taskId": t.ID, "task": t})
+			return
+		}
+	}
 	t := s.newTask("distribute", map[string]any{"plan": plan, "devices": c.JSON["devices"], "receiveDriveInfos": c.JSON["receiveDriveInfos"], "overwrite": c.JSON["overwrite"]}, 10)
 	common.OK(w, map[string]any{"taskId": t.ID, "task": t})
 }
 
 func (s *Server) hLocalDistributeStart(w http.ResponseWriter, r *http.Request, c *Ctx) {
+	baseDir := common.FirstNonEmpty(common.Str(c.JSON, "targetDir"), os.Getenv("OTCI_DISTRIBUTE_DIR"))
+	src := common.Str(c.JSON, "imagePath")
+	if src == "" {
+		if v, ok := c.JSON["image"].(string); ok {
+			src = v
+		}
+	}
+	if src != "" && baseDir != "" {
+		if st, err := os.Stat(src); err == nil && !st.IsDir() {
+			dirs := distributeTargetDirs(baseDir, c.JSON["devices"])
+			t := s.newBlankTask("local-distribute", map[string]any{"source": src, "targets": dirs})
+			go s.runDistribute(t.ID, src, dirs)
+			s.writeAudit(c, "image", "local-distribute", fmt.Sprintf("本地下发 %v", src), "success")
+			common.OK(w, map[string]any{"taskId": t.ID, "task": t})
+			return
+		}
+	}
 	t := s.newTask("local-distribute", map[string]any{"image": c.JSON["image"], "devices": c.JSON["devices"]}, 10)
 	s.writeAudit(c, "image", "local-distribute", fmt.Sprintf("本地下发 %v", c.JSON["image"]), "success")
 	common.OK(w, map[string]any{"taskId": t.ID, "task": t})
+}
+
+// distributeTargetDirs maps the requested device list onto per-device subdirectories.
+func distributeTargetDirs(base string, devices any) []string {
+	var names []string
+	switch d := devices.(type) {
+	case []any:
+		for _, v := range d {
+			switch t := v.(type) {
+			case string:
+				names = append(names, t)
+			case map[string]any:
+				names = append(names, common.FirstNonEmpty(common.Str(t, "ip"), common.Str(t, "mac"), common.Str(t, "name")))
+			}
+		}
+	}
+	if len(names) == 0 {
+		names = []string{"default"}
+	}
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_", "..", "_").Replace(n)
+		out = append(out, filepath.Join(base, safe))
+	}
+	return out
+}
+
+// runDistribute copies src to every target dir with SHA-256 verification and
+// byte-level progress reporting.
+func (s *Server) runDistribute(taskID, src string, targetDirs []string) {
+	s.updateTask(taskID, func(t *Task) { t.Status = "running" })
+	st, err := os.Stat(src)
+	if err != nil {
+		s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = err.Error() })
+		return
+	}
+	totalBytes := st.Size()
+	if len(targetDirs) == 0 || totalBytes == 0 {
+		s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = "目标目录或源文件大小为 0" })
+		return
+	}
+	sum := sha256.New()
+	if f, err := os.Open(src); err == nil {
+		_, _ = io.Copy(sum, f)
+		f.Close()
+	}
+	expect := hex.EncodeToString(sum.Sum(nil))
+	copied := 0
+	for _, dir := range targetDirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = err.Error() })
+			return
+		}
+		dst := filepath.Join(dir, filepath.Base(src))
+		in, err := os.Open(src)
+		if err != nil {
+			s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = err.Error() })
+			return
+		}
+		tmp, err := os.CreateTemp(dir, ".dist-*")
+		if err != nil {
+			in.Close()
+			s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = err.Error() })
+			return
+		}
+		hasher := sha256.New()
+		buf := make([]byte, 512<<10)
+		var written int64
+		failed := ""
+		for {
+			s.tasksMu.Lock()
+			canceled := s.tasks[taskID] != nil && s.tasks[taskID].Status == "canceled"
+			s.tasksMu.Unlock()
+			if canceled {
+				failed = "canceled"
+				break
+			}
+			n, rerr := in.Read(buf)
+			if n > 0 {
+				if _, werr := tmp.Write(buf[:n]); werr != nil {
+					failed = werr.Error()
+					break
+				}
+				hasher.Write(buf[:n])
+				written += int64(n)
+				frac := float64(copied+int(written)) / float64(totalBytes) / float64(len(targetDirs))
+				s.updateTask(taskID, func(t *Task) { t.Progress = int(frac * 99) })
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				failed = rerr.Error()
+				break
+			}
+		}
+		in.Close()
+		tmp.Close()
+		if failed == "" && hex.EncodeToString(hasher.Sum(nil)) != expect {
+			failed = "sha256 mismatch"
+		}
+		if failed != "" {
+			os.Remove(tmp.Name())
+			s.updateTask(taskID, func(t *Task) {
+				if t.Status != "canceled" {
+					t.Status = "failed"
+					t.Error = failed
+				}
+			})
+			return
+		}
+		if err := os.Rename(tmp.Name(), dst); err != nil {
+			os.Remove(tmp.Name())
+			s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = err.Error() })
+			return
+		}
+		copied += int(written)
+	}
+	s.updateTask(taskID, func(t *Task) {
+		if t.Status == "canceled" {
+			return
+		}
+		t.Status = "completed"
+		t.Progress = 100
+		t.Result = map[string]any{"sha256": expect, "size": totalBytes, "targets": targetDirs}
+	})
 }
 
 func (s *Server) hUploadToServerStart(w http.ResponseWriter, r *http.Request, c *Ctx) {

@@ -136,6 +136,13 @@ func (a *Agent) efiVars() map[string]string {
 	for k, v := range a.efiCache {
 		out[k] = v
 	}
+	if dir := a.efivarDir(); common.PathExists(dir) {
+		for name := range out {
+			if v, ok := readEFIVarValue(dir, name); ok {
+				out[name] = v
+			}
+		}
+	}
 	return out
 }
 
@@ -148,9 +155,17 @@ func (a *Agent) loadEfiCache() {
 
 func (a *Agent) setEfiVar(name, value string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.efiCache[name] = value
-	return common.AtomicWriteFile(a.statePath("efivars.json"), mustJSON(a.efiCache), 0o644)
+	blob := mustJSON(a.efiCache)
+	a.mu.Unlock()
+	err := common.AtomicWriteFile(a.statePath("efivars.json"), blob, 0o644)
+	if dir := a.efivarDir(); common.PathExists(dir) {
+		if werr := writeEFIVarValue(dir, name, value); werr != nil {
+			// efivarfs can be read-only or immutable; the JSON mirror stays authoritative then.
+			_ = os.WriteFile(a.statePath("efivar-last-error"), []byte(werr.Error()), 0o644)
+		}
+	}
+	return err
 }
 
 func mustJSON(v any) []byte {
@@ -358,7 +373,16 @@ func (a *Agent) doRestore(params map[string]any) (map[string]any, error) {
 	}
 	_ = a.setEfiVar("BootHostForceOnce", "1")
 	_ = a.writeState("restore-request.json", map[string]any{"params": params, "at": common.Now()})
-	return map[string]any{"success": true, "accepted": true, "pendingReset": true}, nil
+	res := map[string]any{"success": true, "accepted": true, "pendingReset": true, "simulated": true}
+	if a.cfg.AllowSystemActions {
+		removed, err := a.removeDiffFiles()
+		if err != nil {
+			return nil, err
+		}
+		res["simulated"] = false
+		res["deletedDiffs"] = removed
+	}
+	return res, nil
 }
 
 func (a *Agent) switchImage(params map[string]any) (map[string]any, error) {

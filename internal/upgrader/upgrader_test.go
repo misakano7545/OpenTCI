@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,6 +65,11 @@ func dataOf(m map[string]any) map[string]any {
 
 func newServer(t *testing.T) (*upgrader.Server, *client) {
 	t.Helper()
+	return newServerWith(t, nil)
+}
+
+func newServerWith(t *testing.T, mutate func(*upgrader.Config)) (*upgrader.Server, *client) {
+	t.Helper()
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "client-token")
 	if err := os.WriteFile(tokenFile, []byte(testToken), 0o600); err != nil {
@@ -78,6 +84,9 @@ func newServer(t *testing.T) (*upgrader.Server, *client) {
 	cfg.PlainHTTP = true
 	cfg.TLSAutoSelfSigned = false
 	cfg.Listen = "127.0.0.1:0"
+	if mutate != nil {
+		mutate(&cfg)
+	}
 	s, err := upgrader.New(cfg)
 	if err != nil {
 		t.Fatalf("upgrader.New: %v", err)
@@ -100,7 +109,7 @@ func makePackage(t *testing.T, version string) []byte {
 		w.Write([]byte(content))
 	}
 	add("manifest.json", `{"version":"`+version+`","image":"opentci/imgservice:`+version+`"}`)
-	add("deployment.yaml", "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: imgservice\n")
+	add("deployment.yaml", "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: imgservice\n  annotations:\n    otci/version: \""+version+"\"\n")
 	add("image.tar", "fake-oci-tar")
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
@@ -238,4 +247,105 @@ func TestUpgraderUploadAndUpgrade(t *testing.T) {
 	if cur["version"] != "2.6.2" {
 		t.Fatalf("rollback did not select previous release: %v", cur)
 	}
+}
+
+func TestUpgraderExecutionHealthAndRollback(t *testing.T) {
+	dir := t.TempDir()
+	var healthy atomic.Bool
+	healthy.Store(true)
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			http.Error(w, "unhealthy", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"code":500,"message":"not found"}`))
+	}))
+	defer health.Close()
+	manifestPath := filepath.Join(dir, "manifests", "deployment.yaml")
+	imagesDir := filepath.Join(dir, "k3s-images")
+	_, c := newServerWith(t, func(cfg *upgrader.Config) {
+		cfg.ExecutionEnabled = true
+		cfg.RestartCmd = "exit 0"
+		cfg.ManifestPath = manifestPath
+		cfg.ImagesDir = imagesDir
+		cfg.HealthURL = health.URL + "/hello"
+		cfg.HealthTimeout = 1500 * time.Millisecond
+		cfg.K3sBin = ""
+	})
+
+	runUpgrade := func(version string) map[string]any {
+		t.Helper()
+		pkg := makePackage(t, version)
+		_, m, _ := c.do("POST", "/upgrade/package", nil, pkg, map[string]string{"X-File-Name": "u-" + version + ".zip"})
+		pkgPath, _ := dataOf(m)["packagePath"].(string)
+		code, m, _ := c.do("POST", "/upgrade", map[string]any{"packagePath": pkgPath}, nil, nil)
+		if code != 200 {
+			t.Fatalf("create upgrade %s: %d %v", version, code, m)
+		}
+		return waitTask(t, c, dataOf(m)["taskId"].(string))
+	}
+
+	first := runUpgrade("2.6.2")
+	if first["status"] != "completed" {
+		t.Fatalf("first upgrade failed: %v", first)
+	}
+	manifest, err := os.ReadFile(manifestPath)
+	if err != nil || !strings.Contains(string(manifest), "2.6.2") {
+		t.Fatalf("manifest not activated: %v %s", err, string(manifest))
+	}
+	entries, _ := os.ReadDir(imagesDir)
+	if len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".tar") {
+		t.Fatalf("image tar not staged: %v", entries)
+	}
+	_, logs, _ := c.do("GET", "/upgrade/task/"+first["id"].(string)+"/logs?after=0&limit=100", nil, nil, nil)
+	if !strings.Contains(stringify(logs), "service responded OK") {
+		t.Fatalf("health check event missing: %s", stringify(logs))
+	}
+
+	second := runUpgrade("2.6.3")
+	if second["status"] != "completed" {
+		t.Fatalf("second upgrade failed: %v", second)
+	}
+	_, status, _ := c.do("GET", "/upgrade/status", nil, nil, nil)
+	cur := dataOf(status)["currentRelease"].(map[string]any)
+	if cur["version"] != "2.6.3" {
+		t.Fatalf("current release = %v", cur)
+	}
+
+	// Health endpoint goes down: the next upgrade must fail after activation.
+	healthy.Store(false)
+	third := runUpgrade("2.6.4")
+	if third["status"] != "failed" || !strings.Contains(third["error"].(string), "健康检查") {
+		t.Fatalf("expected health check failure, got %v", third)
+	}
+	_, status, _ = c.do("GET", "/upgrade/status", nil, nil, nil)
+	cur = dataOf(status)["currentRelease"].(map[string]any)
+	if cur["version"] != "2.6.3" {
+		t.Fatalf("failed upgrade changed installation: %v", cur)
+	}
+	if entries, _ := os.ReadDir(imagesDir); len(entries) != 3 {
+		t.Fatalf("expected staged tars for all attempts, got %d", len(entries))
+	}
+
+	// Health recovers, rollback re-activates the previous manifest.
+	healthy.Store(true)
+	code, m, _ := c.do("POST", "/upgrade/rollback", map[string]any{}, nil, nil)
+	if code != 200 || dataOf(m)["status"] != "completed" {
+		t.Fatalf("rollback failed: %d %v", code, m)
+	}
+	_, status, _ = c.do("GET", "/upgrade/status", nil, nil, nil)
+	cur = dataOf(status)["currentRelease"].(map[string]any)
+	if cur["version"] != "2.6.2" {
+		t.Fatalf("rollback current = %v", cur)
+	}
+	manifest, _ = os.ReadFile(manifestPath)
+	if !strings.Contains(string(manifest), "2.6.2") {
+		t.Fatalf("rollback did not restore manifest: %s", string(manifest))
+	}
+}
+
+func stringify(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

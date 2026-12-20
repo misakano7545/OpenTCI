@@ -52,6 +52,9 @@ type Config struct {
 	MaxArchiveBytes   int64
 	K3sBin            string
 	SystemctlBin      string
+	RestartCmd        string
+	HealthURL         string
+	HealthTimeout     time.Duration
 	ManifestPath      string
 	ImagesDir         string
 }
@@ -78,6 +81,9 @@ func DefaultConfig() Config {
 		MaxArchiveBytes:   64 << 30,
 		K3sBin:            common.Env("OTCI_K3S_BIN", "k3s"),
 		SystemctlBin:      common.Env("OTCI_SYSTEMCTL_BIN", "systemctl"),
+		RestartCmd:        os.Getenv("OTCI_K3S_RESTART_CMD"),
+		HealthURL:         common.Env("OTCI_UPG_HEALTH_URL", "http://127.0.0.1:60088/hello"),
+		HealthTimeout:     healthTimeout(),
 		ManifestPath:      common.Env("OTCI_UPG_MANIFEST_PATH", "/var/lib/rancher/k3s/server/manifests/deployment.yaml"),
 		ImagesDir:         common.Env("OTCI_UPG_IMAGES_DIR", "/var/lib/rancher/k3s/agent/images"),
 	}
@@ -337,6 +343,17 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	return nil
+}
+
+func healthTimeout() time.Duration {
+	secs := 60
+	if v := os.Getenv("OTCI_UPG_HEALTH_TIMEOUT"); v != "" {
+		fmt.Sscanf(v, "%d", &secs)
+	}
+	if secs <= 0 {
+		secs = 60
+	}
+	return time.Duration(secs) * time.Second
 }
 
 func ensureSelfSigned(certPath, keyPath string) error {

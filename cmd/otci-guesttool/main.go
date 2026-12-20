@@ -83,6 +83,44 @@ func main() {
 			log.Fatalf("guesttool: %v", err)
 		}
 		printJSON(res)
+	case "restore-apply":
+		a, err := guesttool.New(cfg)
+		if err != nil {
+			log.Fatalf("guesttool: %v", err)
+		}
+		defer a.Close()
+		res, err := a.RunRestoreApply()
+		if err != nil {
+			log.Fatalf("guesttool: %v", err)
+		}
+		printJSON(res)
+	case "efivar":
+		a, err := guesttool.New(cfg)
+		if err != nil {
+			log.Fatalf("guesttool: %v", err)
+		}
+		defer a.Close()
+		sub := ""
+		if len(os.Args) > 2 {
+			sub = os.Args[2]
+		}
+		switch sub {
+		case "list":
+			printJSON(a.EFIVars())
+		case "get":
+			val, ok := a.EFIVar(os.Args[3])
+			printJSON(map[string]any{"name": os.Args[3], "value": val, "found": ok})
+		case "set":
+			if len(os.Args) < 5 {
+				log.Fatal("usage: otci-guesttool efivar set <name> <value>")
+			}
+			if err := a.SetEFIVar(os.Args[3], os.Args[4]); err != nil {
+				log.Fatalf("guesttool: %v", err)
+			}
+			printJSON(map[string]any{"success": true, "name": os.Args[3], "value": os.Args[4]})
+		default:
+			log.Fatal("usage: otci-guesttool efivar [list|get <name>|set <name> <value>]")
+		}
 	case "bootmode":
 		fs := flag.NewFlagSet("bootmode", flag.ExitOnError)
 		be := fs.String("bootenv", "1", "bootenv")
