@@ -7,7 +7,7 @@ ALPINE_MIRROR="${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
 ALPINE_FLAVOR="${ALPINE_FLAVOR:-latest-stable}"
 BUILD_CACHE="${BUILD_CACHE:-/work/.cache/alpine}"
 
-log() { printf '\033[1;34m[otci-build]\033[0m %s\n' "$*"; }
+log() { printf '\033[1;34m[otci-build]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31m[otci-build]\033[0m %s\n' "$*" >&2; exit 1; }
 
 ensure_build_tools() {
