@@ -1,10 +1,11 @@
 #!/bin/bash
-# Compile a freestanding UEFI application with gcc-mingw-w64 + gnu-efi.
+# Compile a UEFI application with the host gcc/ld + gnu-efi (ELF -> EFI app).
 set -euo pipefail
 src="$1"
 out="$2"
-cc="${EFI_CC:-x86_64-w64-mingw32-gcc}"
-objcopy="${EFI_OBJCOPY:-x86_64-w64-mingw32-objcopy}"
+cc="${EFI_CC:-gcc}"
+ld="${EFI_LD:-ld}"
+objcopy="${EFI_OBJCOPY:-objcopy}"
 inc="${GNU_EFI_INC:-/usr/include/efi}"
 libdir="${GNU_EFI_LIB:-/usr/lib}"
 
@@ -25,9 +26,9 @@ done
 mkdir -p "$(dirname "$out")"
 "$cc" -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER -fno-stack-protector \
     -fshort-wchar -fpic -mno-red-zone -O2 -c "$src" -o "$out.o"
-"$cc" -shared -Bsymbolic -nostdlib -T "$lds" \
-    -o "$out.so" "$out.o" "$crt" \
-    -Wl,--start-group "$efi_a" "$gnuefi_a" -Wl,--end-group
+"$ld" -nostdlib -znocombreloc -T "$lds" -shared -Bsymbolic \
+    -o "$out.so" "$crt" "$out.o" -L"$libdir" \
+    --start-group "$efi_a" "$gnuefi_a" --end-group
 "$objcopy" -j .text -j .sdata -j .data -j .rodata -j .dynamic -j .dynsym \
     -j .rel -j .rela -j '.rel.*' -j '.rela.*' -j .reloc \
     --target efi-app-x86_64 --subsystem=10 "$out.so" "$out"

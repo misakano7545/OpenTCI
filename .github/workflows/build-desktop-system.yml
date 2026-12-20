@@ -67,7 +67,7 @@ jobs:
       - name: Install image build tools (host, no container)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils gnu-efi gcc-mingw-w64-x86-64
+          sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils gnu-efi gcc binutils
       - name: Build UEFI boot loader
         run: |
           set -euo pipefail
