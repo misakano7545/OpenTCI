@@ -16,6 +16,11 @@ fi
 # UEFI variable access for server-side tooling when running on bare metal.
 mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
 
+# cgroup v2 is required by k3s; OpenRC normally mounts it, keep this idempotent.
+if [ -d /sys/fs/cgroup ] && ! grep -q cgroup2 /proc/mounts; then
+    mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null || true
+fi
+
 # Forwarding helps virtual machines reach external networks through the host.
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
 

@@ -23,6 +23,11 @@ on:
       - 'go.mod'
       - 'go.sum'
   workflow_dispatch:
+    inputs:
+      ssh_public_key:
+        description: Optional SSH public key injected into /root/.ssh/authorized_keys
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -63,10 +68,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bash curl ca-certificates tar xz-utils grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools cpio gzip coreutils
+      - name: Pass optional SSH public key
+        env:
+          OTCI_ROOT_SSH_KEY: ${{ inputs.ssh_public_key || secrets.OTCI_ROOT_SSH_KEY }}
+        run: echo "OTCI_ROOT_SSH_KEY=$OTCI_ROOT_SSH_KEY" >> "$GITHUB_ENV"
       - name: Build Alpine-based server system ISO
         run: |
           set -euo pipefail
-          sudo -E env OTCI_VERSION="$OTCI_VERSION" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/server" bash build/server-system/build.sh
+          sudo -E env OTCI_VERSION="$OTCI_VERSION" OTCI_ROOT_SSH_KEY="$OTCI_ROOT_SSH_KEY" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/server" bash build/server-system/build.sh
           sudo chown -R "$(id -u):$(id -g)" dist
       - uses: actions/upload-artifact@v4
         with:

@@ -22,7 +22,7 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-system-x86_64 qemu-img util-linux e2fsprogs dosfstools parted shadow \
-    openssh openssl \
+    openssh openssl iptables ip6tables ifupdown-ng kmod \
     "ovmf?" "samba?" "nbd?"
 cleanup_rootfs_mounts "$rootfs"
 
@@ -117,6 +117,21 @@ menuentry "OpenTCI Server System $VERSION (PXE)" {
 EOF
 
 # Rootfs tarball for direct use / inspection.
+# Optional SSH access: inject a public key and enable sshd when the build is given one.
+if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
+    mkdir -p "$rootfs/root/.ssh"
+    printf '%s
+' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
+    chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
+    mkdir -p "$rootfs/etc/ssh/sshd_config.d"
+    cat > "$rootfs/etc/ssh/sshd_config.d/99-otci.conf" <<'EOF'
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+EOF
+    enable_service "$rootfs" sshd default
+fi
+
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "OpenTCI Server System $VERSION" "$cmdline"
 echo "$VERSION" > "$OUT_DIR/VERSION"
