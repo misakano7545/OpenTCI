@@ -229,7 +229,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := common.ExecScript(db, schemaSQL); err != nil {
+	if err := common.EnsureSchema(db, schemaSQL); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}

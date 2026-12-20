@@ -34,3 +34,17 @@ func ExecScript(db *sql.DB, script string) error {
 	_, err := db.Exec(script)
 	return err
 }
+
+// EnsureSchema applies script only on an empty database, since the generated
+// DDL is not idempotent.
+func EnsureSchema(db *sql.DB, script string) error {
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := db.Exec(script)
+	return err
+}

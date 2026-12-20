@@ -53,7 +53,7 @@ mkfs.ext4 -F -q -L otci-root "$ROOTDEV"
 # 3. Copy the live root filesystem.
 ROOTMNT=/mnt/otci-target
 mkdir -p "$ROOTMNT"
-mount "$ROOTDEV" "$ROOTMNT"
+mount -t ext4 "$ROOTDEV" "$ROOTMNT"
 # Quiesce live services so copied SQLite databases are consistent.
 for s in otci-console otci-imgservice otci-upgrader k3s; do rc-service "$s" stop 2>/dev/null || true; done
 tar -C / \
@@ -61,8 +61,10 @@ tar -C / \
     --exclude=./tmp --exclude=./mnt --exclude=./media --exclude=./cow \
     --exclude=./boot/efi \
     -cf - . | tar -C "$ROOTMNT" -xf -
+# Start the installed system with clean runtime state, not the live session's.
+rm -f "$ROOTMNT"/data/console/local.db* "$ROOTMNT"/data/imgservice/imgservice.db*       "$ROOTMNT"/data/upgrader/upgrader.db* "$ROOTMNT"/var/log/otci-*.log
 mkdir -p "$ROOTMNT/boot/efi" "$ROOTMNT/proc" "$ROOTMNT/sys" "$ROOTMNT/dev" "$ROOTMNT/run"
-mount "$ESPDEV" "$ROOTMNT/boot/efi"
+mount -t vfat "$ESPDEV" "$ROOTMNT/boot/efi"
 
 # 4. fstab from UUIDs.
 UUID_ROOT=$(blkid -s UUID -o value "$ROOTDEV")
