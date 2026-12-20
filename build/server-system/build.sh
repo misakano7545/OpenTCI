@@ -105,6 +105,24 @@ auto eth0
 iface eth0 inet dhcp
 EOF
 
+# Optional SSH access: inject a public key and enable sshd when the build is given one.
+if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
+    mkdir -p "$rootfs/root/.ssh"
+    printf '%s\n' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
+    chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
+    mkdir -p "$rootfs/etc/ssh"
+    if ! grep -q '^# otci-ssh' "$rootfs/etc/ssh/sshd_config" 2>/dev/null; then
+        cat >> "$rootfs/etc/ssh/sshd_config" <<'EOF'
+
+# otci-ssh
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+EOF
+    fi
+    enable_service "$rootfs" sshd default
+fi
+
 # Bootable live ISO: full rootfs is packed into the initramfs.
 kernel="$(find "$rootfs/boot" -maxdepth 1 -name 'vmlinuz*' | head -1)"
 [ -n "$kernel" ] || die "kernel not found in rootfs/boot"
@@ -129,24 +147,6 @@ menuentry "MisakaOS Server $VERSION (PXE)" {
 EOF
 
 # Rootfs tarball for direct use / inspection.
-# Optional SSH access: inject a public key and enable sshd when the build is given one.
-if [ -n "${OTCI_ROOT_SSH_KEY:-}" ]; then
-    mkdir -p "$rootfs/root/.ssh"
-    printf '%s
-' "$OTCI_ROOT_SSH_KEY" > "$rootfs/root/.ssh/authorized_keys"
-    chmod 0700 "$rootfs/root/.ssh" && chmod 0600 "$rootfs/root/.ssh/authorized_keys"
-    mkdir -p "$rootfs/etc/ssh"
-    if ! grep -q '^# otci-ssh' "$rootfs/etc/ssh/sshd_config" 2>/dev/null; then
-        cat >> "$rootfs/etc/ssh/sshd_config" <<'EOF'
-
-# otci-ssh
-PermitRootLogin prohibit-password
-PubkeyAuthentication yes
-PasswordAuthentication no
-EOF
-    fi
-    enable_service "$rootfs" sshd default
-fi
 
 pack_rootfs_tarball "$rootfs" "$OUT_DIR/opentci-server-rootfs-$VERSION-x86_64.tar.gz"
 build_grub_iso "$iso_dir" "$OUT_DIR/opentci-server-$VERSION-x86_64.iso" "MisakaOS Server $VERSION" "$cmdline"
