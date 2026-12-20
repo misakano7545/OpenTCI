@@ -75,17 +75,14 @@ VMLINUZ=$(ls "$ROOTMNT"/boot/vmlinuz* 2>/dev/null | head -1)
 [ -n "$VMLINUZ" ] || { echo "no kernel in /boot" >&2; exit 1; }
 KVER=$(basename "$VMLINUZ" | sed 's/^vmlinuz-//')
 INITRD="$ROOTMNT/boot/initramfs-$KVER"
+for d in dev proc sys; do
+    mount --rbind "/$d" "$ROOTMNT/$d" 2>/dev/null || true
+done
 if [ ! -f "$INITRD" ]; then
-    for d in "$ROOTMNT/dev" "$ROOTMNT/proc" "$ROOTMNT/sys"; do
-        mount --bind "$d" "$d" 2>/dev/null || true
-    done
     chroot "$ROOTMNT" mkinitfs -o "/boot/initramfs-$KVER" "$KVER"
 fi
 
 # 6. GRUB (UEFI + BIOS).
-for d in "$ROOTMNT/dev" "$ROOTMNT/proc" "$ROOTMNT/sys"; do
-    mount --bind "$d" "$d" 2>/dev/null || true
-done
 chroot "$ROOTMNT" grub-install --target=x86_64-efi --efi-directory=/boot/efi \
     --boot-directory=/boot --removable --no-nvram
 chroot "$ROOTMNT" grub-install --target=i386-pc --boot-directory=/boot "$TARGET" || \
