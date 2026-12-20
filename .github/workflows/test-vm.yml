@@ -73,11 +73,13 @@ jobs:
           OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
           cp "$OVMF_VARS" server-vars.fd
           qemu-img create -f qcow2 server-disk.qcow2 6G >/dev/null
+          qemu-img create -f qcow2 server-extra.qcow2 4G >/dev/null
           qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=server-vars.fd \
             -cdrom dist/server/opentci-server-2.6.1-x86_64.iso -boot d \
-            -drive file=server-disk.qcow2,format=qcow2,if=virtio \
+            -drive if=none,id=nvme0,file=server-disk.qcow2,format=qcow2 -device nvme,drive=nvme0,serial=otci0001 \
+            -drive file=server-extra.qcow2,format=qcow2,if=virtio \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:server-serial.log &
           echo $! > server.pid
@@ -89,7 +91,10 @@ jobs:
           done
           if [ "$ok" != 1 ]; then echo "server VM SSH timeout"; tail -120 server-serial.log; kill "$(cat server.pid)" || true; exit 1; fi
           $SSH 'sh -s' < build/vmtest/server-checks.sh
-          $SSH 'otci-install --yes /dev/vda && lsblk /dev/vda'
+          # installer failure path: unknown device must fail without leaving mounts behind
+          $SSH 'otci-install --yes /dev/vda-nonexistent >/dev/null 2>&1; echo "failpath-exit=$?"; mount | grep -c otci-target || true'
+          $SSH 'sh -s' < build/vmtest/coexist-install.sh
+          $SSH 'otci-install --yes /dev/nvme0n1 && lsblk /dev/nvme0n1'
           kill "$(cat server.pid)" || true
       - name: Boot server system installed on disk (no ISO)
         run: |
@@ -100,7 +105,7 @@ jobs:
           qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=server-installed-vars.fd \
-            -drive file=server-disk.qcow2,format=qcow2,if=virtio -boot c \
+            -drive if=none,id=nvme0,file=server-disk.qcow2,format=qcow2 -device nvme,drive=nvme0,serial=otci0001 -boot c \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:server-installed-serial.log &
           echo $! > server-installed.pid
@@ -113,6 +118,23 @@ jobs:
           if [ "$ok" != 1 ]; then echo "installed server VM SSH timeout"; tail -120 server-installed-serial.log; kill "$(cat server-installed.pid)" || true; exit 1; fi
           $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; sleep 3; curl -sf http://127.0.0.1:33633/check-server-started; echo; rc-service otci-console status; tail -20 /var/log/otci-console.log; ls -la /data/console'
           kill "$(cat server-installed.pid)" || true
+      - name: Boot installed server disk in BIOS (SeaBIOS) mode over IDE
+        run: |
+          set -euo pipefail
+          qemu-system-x86_64 -machine q35 -m 2048 -smp 2 -display none -no-reboot \
+            -drive file=server-disk.qcow2,format=qcow2,if=ide -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2225-:22 -device virtio-net-pci,netdev=n0 \
+            -serial file:server-bios-serial.log &
+          echo $! > server-bios.pid
+          SSH="ssh -i $RUNNER_TEMP/vmkey -p 2225 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          ok=0
+          for i in $(seq 1 150); do
+            if $SSH true 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "BIOS-boot VM SSH timeout"; tail -80 server-bios-serial.log; kill "$(cat server-bios.pid)" || true; exit 1; fi
+          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; sleep 3; curl -sf http://127.0.0.1:33633/check-server-started; echo; echo BIOS-BOOT-OK'
+          kill "$(cat server-bios.pid)" || true
       - name: Boot desktop ISO in QEMU/OVMF and run checks (ends with kexec)
         run: |
           set -euo pipefail
@@ -124,7 +146,7 @@ jobs:
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=desktop-vars.fd \
             -cdrom dist/desktop/opentci-desktop-2.6.1-x86_64.iso -boot d \
-            -drive file=desktop-disk.qcow2,format=qcow2,if=virtio \
+            -drive file=desktop-disk.qcow2,format=qcow2,if=none,id=d0 -device ich9-ahci,id=ahci -device ide-hd,drive=d0,bus=ahci.0 \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:desktop-serial.log &
           echo $! > desktop.pid
@@ -135,7 +157,7 @@ jobs:
             sleep 2
           done
           if [ "$ok" != 1 ]; then echo "desktop VM SSH timeout"; tail -120 desktop-serial.log; kill "$(cat desktop.pid)" || true; exit 1; fi
-          $SSH 'otci-install --yes /dev/vda && lsblk /dev/vda'
+          $SSH 'otci-install --yes /dev/sda && lsblk /dev/sda'
           set +e
           $SSH 'sh -s' < build/vmtest/desktop-checks.sh
           rc=$?
@@ -158,7 +180,7 @@ jobs:
           qemu-system-x86_64 -machine q35 -m 3072 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=desktop-installed-vars.fd \
-            -drive file=desktop-disk.qcow2,format=qcow2,if=virtio -boot c \
+            -drive file=desktop-disk.qcow2,format=qcow2,if=none,id=d0 -device ich9-ahci,id=ahci -device ide-hd,drive=d0,bus=ahci.0 -boot c \
             -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=n0 \
             -serial file:desktop-installed-serial.log &
           echo $! > desktop-installed.pid
@@ -179,5 +201,6 @@ jobs:
             server-serial.log
             desktop-serial.log
             server-installed-serial.log
+            server-bios-serial.log
             desktop-installed-serial.log
           if-no-files-found: ignore

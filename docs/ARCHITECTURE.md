@@ -33,7 +33,7 @@
 - 路由：199 条，按分组覆盖登录/激活、系统信息、座位编号、配置、自定义脚本、看板、设备发现与指令、计划策略、资产、分组目录/分组树、镜像仓库与任务、同传状态、PXE/DHCP、FRP/云端 SSE、websockify/VNC、网盘、用户/角色/偏好、水印、审计、开放接口、拓扑、日志导出、上传下载。
 - 存储：SQLite（`<dataDir>/local.db`），初始化时创建 30 张业务表（`internal/console/schema.sql`）；会话保存在内存，初始管理员 `admin`，密码由 `OTCI_ADMIN_PASSWORD` 或默认值初始化。
 - 鉴权：登录后写 `otci-token` Cookie（24h 滑动过期），支持 `token` 请求头；`/api/*` 默认要求登录，`/api/runmode`、`/open/*`、`/device/register` 等保持公开。
-- 指令签名：`POST /api/devices/command` 可选校验 `sign = HMAC-SHA256(key, type + "&" + compactJSON(params) + "&" + timestamp)`，时间窗 ±180 秒。
+- 指令签名：`POST /api/devices/command` 可选校验 `sign = MD5hex(method + "&" + compactJSON(params) + "&" + timestamp + "&pcdm")`（params 紧凑排序、空/非法→`{}`），时间窗 ±180 秒；与终端 `super_connect` 请求签名同一算法。
 - 镜像任务：内存任务池（distribute / local-distribute / upload-to-server / clone），进度事件经 `/sse` 推送；hosted 模式下按配置转发到 `otci-imgservice`。
 - Web UI：内嵌静态前端（`internal/console/web/index.html`），含登录、数据概览、终端、分组、镜像、用户、设置页面。
 - 系统集成：PXE/DHCP/FRP/云端 SSE 等以状态与配置文件方式编排（`<dataDir>/pxe/runtime-context.json`、`<dataDir>/dhcp-config.json`），Websockify 为真实 WebSocket→TCP 代理；镜像编辑分享写入 `image_edit_shares` 表；日志导出生成本地 ZIP。
@@ -60,6 +60,9 @@
 - 运行模式：`linked`（联动，向控制台注册/心跳，信令监听 `0.0.0.0:12377`）与 `standalone`（单机，不联系服务器，信令仅 `127.0.0.1:12377`，本地 QCOW2 直接 kexec 启动）。解析顺序 `OTCI_GT_MODE` > `otci.mode=` 内核参数 > `/mnt/disk/config/mode` > `/etc/otci/mode` > 默认；联动缺少控制台地址时回退单机。控制台地址来自 `OTCI_GT_CONSOLE_URL`、`otci.console=`、`/mnt/disk/config/console.url`、`/etc/otci/console.url`。`otci-guesttool mode [show|linked|standalone]` 查看/切换。
 
 - 信令 WebSocket：`ws://<ip>:12377/signal`，处理 `{id, method, params, timestamp, sign}`，返回 `{id, method, code, message, result, data}`。
+- `ws://<ip>:12377/super_connect`：加密通道，帧为 `{"data":"<base64>"}`，明文为请求信封 JSON；AES-256-ECB + PKCS#7，base64；密钥 `OTCI_GT_AES_KEY`（默认 `115a586d194b437ca8fe7adbe518bc73`）；应答带 `sign = MD5(method&params&ts&pcdm)` 并同样加密回传。
+- 本地 UI WebSocket：`ws://127.0.0.1:12376/signal`（`OTCI_GT_LOCALWS_ADDR`），信封 `{messageId,traceId,method,param,timestamp,sign}`，支持 `/method.imageImport.listUDiskImages`、`method.imageImport.import`，导入后推送 `method.imageImport.progress` 事件（`param.transfer.{transferId,progress,state}`）。
+- 磁盘变量区（`diskvar`）：绕过 efivarfs 的控制器变量块，位于磁盘 LBA 999（512 字节，头部 64 字节魔数 `OpenTCIVarBlock!`×4），字段偏移与 EFI 变量同名（`BootGuestOS`@0x40 … `ActiveFlag`@0x90）。`OTCI_GT_DISKVAR_DEV=/dev/sda` 时，efivarfs 不可用则由该块读写；`otci-guesttool diskvar [list|get|set]`。
 - 本地 API：`:39601` 提供 `/health`、`/api/v1/device`、`/api/v1/disk`、`/api/v1/platform`、`/rpc`。
 - Ability：`/software_activity/api/v2/activity`、`/api/v3/activity`、`/api/v3/activity/fetch/boot_software`、`/api/v3/boot/fetch`、`/api/v3/software/info`、`/api/v3/icon/get_by_software`、`/api/v3/ping`；软件目录启动时从 dpkg/apk 数据库扫描（或回退 `/usr/bin`），软件活动/启动记录写入 `software_activity.db`。
 - 方法空间：实现 `method.baseInfo`、`method.diskSpace`、`method.device.hardware.info`、`method.device.property.get`、`method.device.policy.get/config`、`method.device.reboot/shutdown`、`method.device.restore`、`method.device.restore.defaultSetting`、`method.device.rename`、`method.device.synctime`、`method.device.set.restore.mode`、`method.device.clear.tci.recyclebin`、`method.device.switch.image`、`method.image.get.imageList`、`method.image.downloadImage`、`method.image.defrag/delete.image.diff/RestoreImageWhiteList`、`method.filetransfer.pushFile.*`、`method.deviceCode.*`、`method.common.*`、`method.bindInfo.get`、`method.command.istci` 等；其余 `method.*` 走兼容记录并返回 accepted。

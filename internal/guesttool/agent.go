@@ -30,6 +30,7 @@ type Config struct {
 	HTTPAddr           string
 	SignalAddr         string
 	AbilityAddr        string
+	LocalWSAddr        string
 	ConsoleURL         string
 	Mode               string
 	SignKey            string
@@ -58,6 +59,7 @@ func DefaultConfig() Config {
 		HTTPAddr:           common.Env("OTCI_GT_HTTP_ADDR", "127.0.0.1:39601"),
 		SignalAddr:         signalAddr,
 		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
+		LocalWSAddr:        common.Env("OTCI_GT_LOCALWS_ADDR", "127.0.0.1:12376"),
 		ConsoleURL:         ResolveConsoleURL(),
 		Mode:               mode,
 		SignKey:            common.Env("OTCI_GT_SIGN_KEY", "opentci-console"),
@@ -74,6 +76,7 @@ type Agent struct {
 	httpServer *http.Server
 	signalSrv  *http.Server
 	abilitySrv *http.Server
+	localWSSrv *http.Server
 	mu         sync.Mutex
 	efiCache   map[string]string
 	startedAt  time.Time
@@ -153,6 +156,10 @@ func (a *Agent) efiVars() map[string]string {
 				out[name] = v
 			}
 		}
+	} else if dev := diskVarDevice(); dev != "" {
+		for name, v := range diskVars(dev) {
+			out[name] = v
+		}
 	}
 	return out
 }
@@ -176,6 +183,11 @@ func (a *Agent) setEfiVar(name, value string) error {
 			return werr
 		}
 		_ = os.Remove(a.statePath("efivar-last-error"))
+	} else if dev := diskVarDevice(); dev != "" {
+		if werr := setDiskVar(dev, name, value); werr != nil {
+			_ = os.WriteFile(a.statePath("efivar-last-error"), []byte(werr.Error()), 0o600)
+			return werr
+		}
 	}
 	return err
 }
@@ -352,6 +364,19 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current":
 		_ = a.writeState("last-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true, "simulated": !a.cfg.AllowSystemActions}, nil
+	case "method.imageImport.listUDiskImages":
+		imgs := []map[string]any{}
+		for _, it := range a.listImages() {
+			name, _ := it["name"].(string)
+			imgs = append(imgs, map[string]any{"name": name, "path": it["file"], "size": it["size"], "exist": true, "transferId": common.RandomID(16), "transferType": 4})
+		}
+		return map[string]any{"success": true, "images": imgs, "list": imgs}, nil
+	case "method.imageImport.import":
+		id := common.Str(params, "transferId")
+		if id == "" {
+			id = common.RandomID(16)
+		}
+		return map[string]any{"success": true, "transferId": id, "state": 1}, nil
 	case "method.image.get.imageList":
 		return map[string]any{"images": a.listImages()}, nil
 	case "method.image.downloadImage":
@@ -687,11 +712,22 @@ func (a *Agent) Start(ctx context.Context) error {
 		sigLn.Close()
 		return fmt.Errorf("ability listen: %w", err)
 	}
+	localLn, err := net.Listen("tcp", a.cfg.LocalWSAddr)
+	if err != nil {
+		httpLn.Close()
+		sigLn.Close()
+		abilityLn.Close()
+		return fmt.Errorf("local ws listen: %w", err)
+	}
 	sigMux := http.NewServeMux()
 	sigMux.HandleFunc("/signal", a.signalHandler)
+	sigMux.HandleFunc("/super_connect", a.superConnectHandler)
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/signal", a.localWSHandler)
 	a.httpServer = &http.Server{Handler: a.localMux()}
 	a.signalSrv = &http.Server{Handler: sigMux}
 	a.abilitySrv = &http.Server{Handler: a.abilityMux()}
+	a.localWSSrv = &http.Server{Handler: localMux}
 	_ = os.WriteFile("/run/otci/ability.port", []byte(strings.TrimPrefix(a.cfg.AbilityAddr, "127.0.0.1:")), 0o644)
 	// Publish a small discovery file for local UI clients.
 	_ = common.AtomicWriteFile(filepath.Join(a.cfg.DataDir, "ability.json"), mustJSON(map[string]any{"addr": a.cfg.AbilityAddr, "http": a.cfg.HTTPAddr, "signal": a.cfg.SignalAddr}), 0o644)
@@ -712,7 +748,12 @@ func (a *Agent) Start(ctx context.Context) error {
 			errCh <- err
 		}
 	}()
-	log.Printf("OpenTCI guest agent %s (%s): http=%s signal=%s ability=%s console=%q data=%s", a.cfg.Version, a.mode(), a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.AbilityAddr, a.cfg.ConsoleURL, a.cfg.DataDir)
+	go func() {
+		if err := a.localWSSrv.Serve(localLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	log.Printf("OpenTCI guest agent %s (%s): http=%s signal=%s localws=%s ability=%s console=%q data=%s", a.cfg.Version, a.mode(), a.cfg.HTTPAddr, a.cfg.SignalAddr, a.cfg.LocalWSAddr, a.cfg.AbilityAddr, a.cfg.ConsoleURL, a.cfg.DataDir)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -720,6 +761,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		_ = a.httpServer.Shutdown(shutdownCtx)
 		_ = a.signalSrv.Shutdown(shutdownCtx)
 		_ = a.abilitySrv.Shutdown(shutdownCtx)
+		_ = a.localWSSrv.Shutdown(shutdownCtx)
 		return nil
 	case err := <-errCh:
 		return err

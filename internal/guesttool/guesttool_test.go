@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/misakano7545/OpenTCI/internal/common"
 )
 
 func TestDecideBootMode(t *testing.T) {
@@ -64,6 +65,7 @@ func newTestAgentCfg(t *testing.T, mutate func(*Config)) *Agent {
 	cfg.HTTPAddr = "127.0.0.1:0"
 	cfg.SignalAddr = "127.0.0.1:0"
 	cfg.AbilityAddr = "127.0.0.1:0"
+	cfg.LocalWSAddr = "127.0.0.1:0"
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -464,5 +466,135 @@ func TestDualSlotSelection(t *testing.T) {
 	info, err := a.Dispatch("method.device.get.slots", nil)
 	if err != nil || info["active"] != Slot1 || info["os2"] != true {
 		t.Fatalf("get.slots: %v %v", info, err)
+	}
+}
+
+func TestDiskVarBlock(t *testing.T) {
+	dev := filepath.Join(t.TempDir(), "disk.img")
+	if err := os.WriteFile(dev, make([]byte, 512*1100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := diskVars(dev); len(got) != 0 {
+		t.Fatalf("blank disk should have no vars: %v", got)
+	}
+	if err := setDiskVar(dev, "BootGuestOS", "1"); err != nil {
+		t.Fatalf("setDiskVar: %v", err)
+	}
+	raw, _ := os.ReadFile(dev)
+	if string(raw[999*512:999*512+16]) != "OpenTCIVarBlock!" {
+		t.Fatalf("magic not at LBA 999: %q", raw[999*512:999*512+16])
+	}
+	got := diskVars(dev)
+	if got["BootGuestOS"] != "1" || got["BootHostForceOnce"] != "2" {
+		t.Fatalf("vars = %v", got)
+	}
+	if err := setDiskVar(dev, "NoSuchVar", "1"); err == nil {
+		t.Fatal("expected error for unknown var")
+	}
+	// GuestTool uses the block when efivarfs is absent.
+	efiDir := filepath.Join(t.TempDir(), "no-efivars")
+	t.Setenv("OTCI_GT_EFIVARS_DIR", efiDir)
+	t.Setenv("OTCI_GT_DISKVAR_DEV", dev)
+	a := newTestAgent(t)
+	if err := a.SetEFIVar("BootGuestOSStatus", "1"); err != nil {
+		t.Fatalf("SetEFIVar: %v", err)
+	}
+	if v, _ := a.EFIVar("BootGuestOSStatus"); v != "1" {
+		t.Fatalf("EFIVar = %q", v)
+	}
+	if got := diskVars(dev)["BootGuestOSStatus"]; got != "1" {
+		t.Fatalf("disk var not written: %q", got)
+	}
+}
+
+func TestLocalWSEnvelopeAndImport(t *testing.T) {
+	a := newTestAgent(t)
+	srv := httptest.NewServer(http.HandlerFunc(a.localWSHandler))
+	defer srv.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = os.WriteFile(filepath.Join(a.cfg.DiskDir, "demo.qcow2"), []byte("img"), 0o644)
+
+	// Local UI envelope: messageId + param + sign (empty like the real UI).
+	if err := conn.WriteJSON(map[string]any{"messageId": "m1", "traceId": "t1", "method": "/method.imageImport.listUDiskImages", "param": map[string]any{}, "timestamp": time.Now().Unix(), "sign": ""}); err != nil {
+		t.Fatal(err)
+	}
+	var resp map[string]any
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if err := conn.ReadJSON(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["messageId"] != "m1" || resp["code"].(float64) != 0 {
+		t.Fatalf("list reply = %v", resp)
+	}
+	imgs := resp["data"].(map[string]any)["images"].([]any)
+	if len(imgs) != 1 || imgs[0].(map[string]any)["name"] != "demo.qcow2" {
+		t.Fatalf("images = %v", imgs)
+	}
+
+	// Import returns success and pushes progress events.
+	if err := conn.WriteJSON(map[string]any{"messageId": "m2", "traceId": "t2", "method": "method.imageImport.import", "param": map[string]any{"transferId": "tr1"}, "timestamp": time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.ReadJSON(&resp); err != nil || resp["code"].(float64) != 0 {
+		t.Fatalf("import reply = %v %v", resp, err)
+	}
+	last := 0
+	for i := 0; i < 3; i++ {
+		if err := conn.ReadJSON(&resp); err != nil {
+			t.Fatalf("progress %d: %v", i, err)
+		}
+		if resp["method"] != "method.imageImport.progress" {
+			t.Fatalf("unexpected push: %v", resp)
+		}
+		tr := resp["param"].(map[string]any)["transfer"].(map[string]any)
+		if tr["transferId"] != "tr1" {
+			t.Fatalf("transfer id = %v", tr)
+		}
+		last = int(tr["progress"].(float64))
+	}
+	if last != 100 {
+		t.Fatalf("final progress = %d", last)
+	}
+}
+
+func TestSuperConnectEncryptedFrames(t *testing.T) {
+	a := newTestAgent(t)
+	srv := httptest.NewServer(http.HandlerFunc(a.superConnectHandler))
+	defer srv.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	req := `{"messageId":"s1","method":"method.baseInfo","param":{},"timestamp":1700000000,"sign":""}`
+	enc, err := common.EncryptPayload(common.SuperConnectKey, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"data": enc}); err != nil {
+		t.Fatal(err)
+	}
+	var reply map[string]any
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if err := conn.ReadJSON(&reply); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := common.DecryptPayload(common.SuperConnectKey, reply["data"].(string))
+	if err != nil {
+		t.Fatalf("decrypt reply: %v", err)
+	}
+	var inner map[string]any
+	if err := json.Unmarshal([]byte(plain), &inner); err != nil {
+		t.Fatal(err)
+	}
+	if inner["messageId"] != "s1" || inner["code"].(float64) != 0 || inner["sign"] == "" {
+		t.Fatalf("reply = %v", inner)
+	}
+	if want := common.Sign("", "method.baseInfo", map[string]any{}, 1700000000); inner["sign"] != want {
+		t.Fatalf("sign = %v want %s", inner["sign"], want)
 	}
 }

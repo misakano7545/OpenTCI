@@ -155,7 +155,8 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 - 云桌面 GRUB 菜单项：`MisakaOS Desktop <版本> (联动模式)`（默认）与 `(单机模式)`，另含 `(TCI UEFI QCOW2)`。
 - 云桌面系统必需包：`alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt qemu-system-x86_64 qemu-img ovmf e2fsprogs dosfstools parted ntfs-3g shadow openbox xorg-server xinit x11vnc xterm openssh openssl ifupdown-ng kmod`；可选 `nbd xf86-video-* dbus`。`ovmf` 提供 UEFI 固件，QEMU 用于在终端本机运行客户机镜像。
 - 引导方式：完整 rootfs 打包进 initramfs（`rdinit=/sbin/init`），GRUB 生成可引导 ISO；桌面 ISO 内核参数带 `bootenv=1`、`kexec_load_disabled=0`、`lockdown=none`（Alpine 硬化内核默认禁用 kexec），可通过 GRUB 菜单改为 `2`（升级）/`3`（安装）/`7`（还原），另含 `TCI UEFI QCOW2` 菜单项链式加载 `OTCIBOOT.EFI`。
-- 安装到本地磁盘：服务器与云桌面镜像都带 `otci-install`。从 ISO 启动后在终端执行 `otci-install /dev/sdX`（加 `--yes` 免确认）：自动 GPT 分区（1M BIOS 启动 + 256M ESP + 根 ext4）、拷入 rootfs、`mkinitfs` 生成 initramfs、安装 GRUB（UEFI `--removable` + BIOS 兜底），写入按 UUID 的 fstab 与本地磁盘 `grub.cfg`（桌面含联动/单机两个菜单项）。之后可从磁盘直接启动，不再需要 ISO。
+- 安装到本地磁盘：服务器与云桌面镜像都带 `otci-install`。从 ISO 启动后在终端执行 `otci-install /dev/sdX`（加 `--yes` 免确认）：自动 GPT 分区（1M BIOS 启动 + 256M ESP + 根 ext4）、拷入 rootfs、`mkinitfs` 生成 initramfs、安装 GRUB（UEFI `--removable` + BIOS 兜底），写入按 UUID 的 fstab 与本地磁盘 `grub.cfg`（桌面含联动/单机两个菜单项）。之后可从磁盘直接启动，不再需要 ISO。失败/中断时脚本用 trap 卸载已挂载分区。
+- 双系统共存：`otci-install --yes --root-part /dev/sdX3 --esp-part /dev/sdX2` 只格式化指定根分区、复用现有 ESP（不重建分区表、不写 MBR），把菜单项追加到现有 `grub.cfg`。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
 - 云桌面系统 OpenRC 服务：`otci-bootmode`（解析 `bootenv` 与 pending reset，输出 `/run/otci/boot-decision.json`）、`otci-guesttool`。
 - 默认网络：`eth0` DHCP；静态/DHCP 配网使用 `otci-network`：
@@ -203,6 +204,7 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 - **k3s 真实激活**：升级服务在 `OTCI_UPG_EXECUTION=1` 时将 `deployment.yaml` 写入 `OTCI_UPG_MANIFEST_PATH`、把 `image.tar` 复制到 `OTCI_UPG_IMAGES_DIR`（存在 `k3s` 时执行 `k3s ctr images import`）、通过 `rc-service k3s restart` / `systemctl restart k3s`（或 `OTCI_K3S_RESTART_CMD`）重启，并轮询 `OTCI_UPG_HEALTH_URL`（默认 `http://127.0.0.1:60088/hello`）确认健康；失败则任务失败且不切换版本，回滚同样重新激活并做健康检查。服务器系统 OpenRC 单元已设置上述变量。
 - **UEFI 直启 QCOW2**：`OTCIBOOT.EFI`（`build/uefi/`）由固件启动，内置 QCOW2（含差分 backing）与 FAT16/32 读取器，直接从 Guest 镜像加载 `\EFI\BOOT\BOOTX64.EFI`；`Test UEFI QCOW2 Boot` 工作流在 OVMF 中实际验证。
 - **真机验证工作流**：`Test VM (QEMU/OVMF)` 在 QEMU+OVMF 中启动服务器/云桌面 ISO，实测控制台、`otci-tci` 镜像管理、k3s 启动/镜像导入/重启、`efivarfs` 读写、组播自测与 kexec 切换。
+- **协议跟进**：请求签名改用 `MD5(method&params&ts&pcdm)`；GuestTool 新增 `/super_connect`（AES-256-ECB + base64 + 签名应答）、`12376/signal` 本地 UI 信封（`method.imageImport.*` 与进度推送）、`diskvar` 磁盘变量块（LBA 999）；`otci-guesttool diskvar` 可读写。
 - **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。
 
 ## 安全说明

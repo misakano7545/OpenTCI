@@ -175,6 +175,27 @@ func main() {
 		default:
 			log.Fatal("usage: otci-guesttool slot [show|os1|os2]")
 		}
+	case "diskvar":
+		dev := os.Getenv("OTCI_GT_DISKVAR_DEV")
+		if len(os.Args) < 3 || dev == "" {
+			log.Fatal("usage: OTCI_GT_DISKVAR_DEV=/dev/sda otci-guesttool diskvar [list|get <name>|set <name> <value>]")
+		}
+		switch os.Args[2] {
+		case "list":
+			printJSON(guesttool.DiskVars(dev))
+		case "get":
+			printJSON(map[string]any{"name": os.Args[3], "value": guesttool.DiskVars(dev)[os.Args[3]]})
+		case "set":
+			if len(os.Args) < 5 {
+				log.Fatal("usage: otci-guesttool diskvar set <name> <value>")
+			}
+			if err := guesttool.SetDiskVar(dev, os.Args[3], os.Args[4]); err != nil {
+				log.Fatalf("guesttool: %v", err)
+			}
+			printJSON(map[string]any{"success": true})
+		default:
+			log.Fatal("usage: otci-guesttool diskvar [list|get <name>|set <name> <value>]")
+		}
 	case "efivar":
 		a, err := guesttool.New(cfg)
 		if err != nil {
@@ -213,7 +234,7 @@ func main() {
 		fs.Parse(os.Args[2:])
 		printJSON(guesttool.DecideBootMode(guesttool.BootFlags{Bootenv: *be, BootGuestOSStatus: *status, BootGuestOS: *guest, BootHostForceOnce: *force, CtrlF5Status: *ctrl, PendingReset: *pending}))
 	default:
-		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|mode|slot|efivar|selftest|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: otci-guesttool [serve|info|restore|reset|switch-image|bootmode|mode|slot|diskvar|efivar|selftest|version]\n")
 		os.Exit(2)
 	}
 }

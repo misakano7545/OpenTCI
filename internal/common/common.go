@@ -2,10 +2,13 @@
 package common
 
 import (
+	"crypto/aes"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -210,17 +213,102 @@ func CheckPassword(stored, pw string) bool {
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(pw)) == 1
 }
 
-// Sign produces an HMAC-SHA256 signature for a command payload.
+// SignSalt is the fixed trailing salt of the signed source string.
+const SignSalt = "pcdm"
+
+// canonicalParams renders params as compact JSON with sorted keys ({} when
+// empty or unparseable), matching the request signing input.
+func canonicalParams(params any) string {
+	var v any
+	switch t := params.(type) {
+	case nil:
+		return "{}"
+	case string:
+		if strings.TrimSpace(t) == "" || json.Unmarshal([]byte(t), &v) != nil {
+			return "{}"
+		}
+	default:
+		b, err := json.Marshal(params)
+		if err != nil || json.Unmarshal(b, &v) != nil {
+			return "{}"
+		}
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+// Sign computes the request signature: MD5 hex of method&params&timestamp&pcdm.
 func Sign(key, method string, params any, timestamp int64) string {
-	b, _ := json.Marshal(params)
-	mac := hmac.New(sha256.New, []byte(key))
-	fmt.Fprintf(mac, "%s&%s&%d", method, string(b), timestamp)
-	return hex.EncodeToString(mac.Sum(nil))
+	sum := md5.Sum([]byte(fmt.Sprintf("%s&%s&%d&%s", method, canonicalParams(params), timestamp, SignSalt)))
+	return hex.EncodeToString(sum[:])
 }
 
 // VerifySign checks a command signature.
 func VerifySign(key, method string, params any, timestamp int64, sign string) bool {
-	return hmac.Equal([]byte(Sign(key, method, params, timestamp)), []byte(sign))
+	return hmac.Equal([]byte(Sign(key, method, params, timestamp)), []byte(strings.ToLower(sign)))
+}
+
+// SuperConnectKey is the shared AES-256 key of the super_connect channel.
+const SuperConnectKey = "115a586d194b437ca8fe7adbe518bc73"
+
+func aesECBEncrypt(key []byte, plain []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	pad := aes.BlockSize - len(plain)%aes.BlockSize
+	data := append(append([]byte(nil), plain...), bytesRepeat(byte(pad), pad)...)
+	out := make([]byte, len(data))
+	for i := 0; i < len(data); i += aes.BlockSize {
+		block.Encrypt(out[i:i+aes.BlockSize], data[i:i+aes.BlockSize])
+	}
+	return out, nil
+}
+
+func aesECBDecrypt(key []byte, ct []byte) ([]byte, error) {
+	if len(ct) == 0 || len(ct)%aes.BlockSize != 0 {
+		return nil, errors.New("invalid ciphertext length")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, len(ct))
+	for i := 0; i < len(ct); i += aes.BlockSize {
+		block.Decrypt(out[i:i+aes.BlockSize], ct[i:i+aes.BlockSize])
+	}
+	pad := int(out[len(out)-1])
+	if pad < 1 || pad > aes.BlockSize || pad > len(out) {
+		return nil, errors.New("invalid padding")
+	}
+	return out[:len(out)-pad], nil
+}
+
+func bytesRepeat(b byte, n int) []byte { return []byte(strings.Repeat(string([]byte{b}), n)) }
+
+// EncryptPayload AES-256-ECB (PKCS#7) encrypts plain and base64-encodes it.
+func EncryptPayload(key, plain string) (string, error) {
+	ct, err := aesECBEncrypt([]byte(key), []byte(plain))
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(ct), nil
+}
+
+// DecryptPayload reverses EncryptPayload.
+func DecryptPayload(key, b64 string) (string, error) {
+	ct, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return "", err
+	}
+	pt, err := aesECBDecrypt([]byte(key), ct)
+	if err != nil {
+		return "", err
+	}
+	return string(pt), nil
 }
 
 // AtomicWriteFile writes data via a temp file in the same directory and rename.
