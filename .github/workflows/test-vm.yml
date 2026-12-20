@@ -111,7 +111,7 @@ jobs:
             sleep 2
           done
           if [ "$ok" != 1 ]; then echo "installed server VM SSH timeout"; tail -120 server-installed-serial.log; kill "$(cat server-installed.pid)" || true; exit 1; fi
-          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; curl -sf http://127.0.0.1:33633/check-server-started; echo; rc-service otci-console status'
+          $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; sleep 3; curl -sf http://127.0.0.1:33633/check-server-started; echo; rc-service otci-console status; tail -20 /var/log/otci-console.log; ls -la /data/console'
           kill "$(cat server-installed.pid)" || true
       - name: Boot desktop ISO in QEMU/OVMF and run checks (ends with kexec)
         run: |

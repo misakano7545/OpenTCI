@@ -54,6 +54,8 @@ mkfs.ext4 -F -q -L otci-root "$ROOTDEV"
 ROOTMNT=/mnt/otci-target
 mkdir -p "$ROOTMNT"
 mount "$ROOTDEV" "$ROOTMNT"
+# Quiesce live services so copied SQLite databases are consistent.
+for s in otci-console otci-imgservice otci-upgrader k3s; do rc-service "$s" stop 2>/dev/null || true; done
 tar -C / \
     --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./run \
     --exclude=./tmp --exclude=./mnt --exclude=./media --exclude=./cow \
