@@ -15,7 +15,8 @@
 
 | TCI 概念 | OpenTCI 实现 |
 |---|---|
-| 虚拟硬盘驱动（QCOW2） | `internal/tcidrive` / `otci-tci`：`qemu-img create -f qcow2 -b base -F qcow2 <base>.diff.qcow2` 建立差分；`qemu-nbd --connect=/dev/nbd0` 暴露基础镜像+差分；`dmsetup create swsd_nvme --table "0 <扇区> linear /dev/nbd0 0"` 得到 `/dev/mapper/swsd_nvme` |
+| TCI 镜像管理（服务器系统） | 服务器镜像内置 `qemu-img`/`qemu-nbd`/`qemu-system-x86_64`/`dmsetup` 与 `otci-tci`，镜像目录 `/data/tci`：`otci-tci create <base.qcow2> <sizeGB>` 建基础镜像，`otci-tci diff <base.qcow2>` 建 `qemu-img create -f qcow2 -b base -F qcow2 <base>.diff.qcow2` 差分，`otci-tci restore <base.qcow2>` 还原 |
+| 虚拟硬盘驱动（QCOW2，终端） | 桌面镜像内置 `qemu-nbd` + `dmsetup` + `otci-tci`：`qemu-nbd --connect=/dev/nbd0 <diff>` 暴露基础镜像+差分；`dmsetup create swsd_nvme --table "0 <扇区> linear /dev/nbd0 0"` 得到 `/dev/mapper/swsd_nvme` |
 | 差分还原 | `otci-tci restore <base.qcow2>` 删除 `.diff.qcow2`；GuestTool `method.device.restore` 与桌面 `boot-prepare.sh` 也会清理差分并清除 pending reset 标记 |
 | 透明计算引导（不重启） | `otci-tci boot --kernel <vmlinuz> [--initrd <initrd>] <base.qcow2>`：先挂载虚拟盘，再 `kexec -l ... --append="root=/dev/mapper/swsd_nvme ..."` + `kexec -e` 直接切入 Guest 内核 |
 | UEFI 引导方式 | 桌面 ISO 保留 GRUB/UEFI 引导与 `bootenv` 选择（`1` 正常 / `2` 升级 / `3` 安装 / `7` 还原）；由固件直接引导 QCOW2 Guest 的系统盘路径需终端侧 EFI 块设备支持，当前未内置 |

@@ -71,6 +71,17 @@ func (c Config) Prepare(base string) (string, error) {
 	return diff, nil
 }
 
+// CreateBase creates an empty QCOW2 base image of the given size.
+func (c Config) CreateBase(path string, sizeBytes int64) error {
+	if sizeBytes <= 0 {
+		return errors.New("size must be positive")
+	}
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("镜像已存在: %s", path)
+	}
+	return c.run(c.QemuImgBin, "create", "-f", "qcow2", path, strconv.FormatInt(sizeBytes, 10))
+}
+
 // Attach exposes base (+ overlay) as the device-mapper device.
 func (c Config) Attach(base string) (string, error) {
 	diff, err := c.Prepare(base)

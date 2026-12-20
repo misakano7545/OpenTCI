@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/misakano7545/OpenTCI/internal/tcidrive"
 )
@@ -23,6 +24,32 @@ func main() {
 	}
 	cfg := tcidrive.DefaultConfig()
 	switch cmd {
+	case "create":
+		if len(os.Args) < 4 {
+			fmt.Fprintln(os.Stderr, "usage: otci-tci create <base.qcow2> <sizeGB>")
+			os.Exit(2)
+		}
+		sizeGB, err := strconv.ParseInt(os.Args[3], 10, 64)
+		if err != nil || sizeGB <= 0 {
+			out(map[string]any{"success": false, "error": "sizeGB 必须是正整数"})
+			os.Exit(2)
+		}
+		if err := cfg.CreateBase(os.Args[2], sizeGB<<30); err != nil {
+			out(map[string]any{"success": false, "error": err.Error()})
+			os.Exit(1)
+		}
+		out(map[string]any{"success": true, "image": os.Args[2], "sizeGB": sizeGB})
+	case "diff":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: otci-tci diff <base.qcow2>")
+			os.Exit(2)
+		}
+		diff, err := cfg.Prepare(os.Args[2])
+		if err != nil {
+			out(map[string]any{"success": false, "error": err.Error()})
+			os.Exit(1)
+		}
+		out(map[string]any{"success": true, "diff": diff})
 	case "attach":
 		if len(os.Args) < 3 {
 			fmt.Fprintln(os.Stderr, "usage: otci-tci attach <base.qcow2>")
@@ -84,7 +111,7 @@ func main() {
 		}
 		out(res)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: otci-tci [attach <qcow2>|detach|restore <qcow2>|boot --kernel <vmlinuz> [--initrd <initrd>] <qcow2>|status]")
+		fmt.Fprintln(os.Stderr, "usage: otci-tci [create <qcow2> <sizeGB>|diff <qcow2>|attach <qcow2>|detach|restore <qcow2>|boot --kernel <vmlinuz> [--initrd <initrd>] <qcow2>|status]")
 		os.Exit(2)
 	}
 }

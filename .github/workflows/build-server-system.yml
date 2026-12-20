@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/linux-amd64
-          for cmd in otci-console otci-imgservice otci-upgrader otci-network; do
+          for cmd in otci-console otci-imgservice otci-upgrader otci-network otci-tci; do
             go build -trimpath -ldflags "-s -w" -o "dist/linux-amd64/$cmd" "./cmd/$cmd"
           done
           ls -l dist/linux-amd64

@@ -107,3 +107,29 @@ func TestPrepareMissingBase(t *testing.T) {
 		t.Fatal("expected error for missing base image")
 	}
 }
+
+func TestCreateBase(t *testing.T) {
+	dir := t.TempDir()
+	var calls [][]string
+	cfg := DefaultConfig()
+	cfg.Run = func(name string, args ...string) error {
+		calls = append(calls, append([]string{name}, args...))
+		return nil
+	}
+	path := filepath.Join(dir, "base.qcow2")
+	if err := cfg.CreateBase(path, 8<<30); err != nil {
+		t.Fatalf("CreateBase: %v", err)
+	}
+	if len(calls) != 1 || calls[0][0] != "qemu-img" || calls[0][1] != "create" || calls[0][4] != path || calls[0][5] != "8589934592" {
+		t.Fatalf("calls = %v", calls)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.CreateBase(path, 1<<30); err == nil {
+		t.Fatal("expected error for existing image")
+	}
+	if err := cfg.CreateBase(path, 0); err == nil {
+		t.Fatal("expected error for zero size")
+	}
+}

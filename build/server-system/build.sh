@@ -21,17 +21,22 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
-    qemu-system-x86_64 qemu-img ovmf util-linux e2fsprogs dosfstools parted shadow \
+    qemu-system-x86_64 qemu-img ovmf device-mapper util-linux e2fsprogs dosfstools parted shadow \
     openssh openssl iptables ip6tables ifupdown-ng kmod \
     "samba?" "nbd?"
 cleanup_rootfs_mounts "$rootfs"
-# The image service starts QEMU VMs; verify the binaries landed in the rootfs.
-for bin in qemu-system-x86_64 qemu-img; do
+# The server manages TCI images (create base, diff overlay, restore) and runs QEMU VMs.
+for bin in qemu-system-x86_64 qemu-img qemu-nbd; do
     [ -x "$rootfs/usr/bin/$bin" ] || die "$bin missing from server image"
 done
+found=""
+for d in /sbin /usr/sbin /bin /usr/bin; do
+    if [ -x "$rootfs/$d/dmsetup" ]; then found=1; break; fi
+done
+[ -n "$found" ] || die "dmsetup missing from server image"
 log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
 
-install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network
+install_binaries "$rootfs" "$BIN_DIR" otci-console otci-imgservice otci-upgrader otci-network otci-tci
 
 # k3s binary is hosted by the image so the upgrader can import images and
 # restart the cluster service on real hardware.

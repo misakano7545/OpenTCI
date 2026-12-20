@@ -18,7 +18,7 @@ OpenTCI 是一套面向机房 / 教室云桌面的 TCI（Transparent Computing I
 - `otci-imgservice`：镜像仓库与虚拟机管理服务（60088，58 条 API 路由）。
 - `otci-upgrader`：服务器系统升级 / 回滚服务（60180，TLS，11 条 API 路由）。
 - `otci-network`：服务器配网工具（静态 / DHCP，Alpine `/etc/network/interfaces`）。
-- `otci-tci`：终端 QCOW2 虚拟盘驱动（qemu-nbd + device-mapper，`/dev/mapper/swsd_nvme`）与 kexec 透明计算引导，术语见 [docs/TCI.md](docs/TCI.md)。
+- `otci-tci`：TCI 镜像管理（服务端 `create`/`diff`/`restore`，镜像目录 `/data/tci`）与终端虚拟盘驱动 + kexec 透明计算引导，术语见 [docs/TCI.md](docs/TCI.md)。
 
 ## 目录结构
 

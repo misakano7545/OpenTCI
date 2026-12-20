@@ -3,7 +3,7 @@
 set -eu
 
 mkdir -p /data/imgservice /data/console /data/upgrader /data/upgrade/incoming \
-         /data/storage /data/share /data/logs /data/upgrader-auth
+         /data/storage /data/share /data/logs /data/upgrader-auth /data/tci
 chmod 0700 /data/upgrader-auth
 
 if [ ! -s /data/upgrader-auth/client-token ]; then
