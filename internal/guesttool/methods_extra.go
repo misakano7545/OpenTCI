@@ -58,7 +58,24 @@ var extraMethods = map[string]methodFunc{
 	"method.imageExport.listUDisk":                          listUDisk,
 	"method.imageImport.progress":                           importProgress,
 	// network / property / watermark
-	"method.network.config.get":              networkConfigGet,
+	"method.network.config.get": networkConfigGet,
+	// Windows guest agent only (SeewoGuestAgent.exe carries 15 method names the
+	// Linux host side does not; fields not yet recovered, see docs/COMPATIBILITY.md).
+	"method.network.config.set":              networkConfigSet,
+	"method.network.set.netConfig":           networkConfigSet,
+	"method.system.networkConfig":            networkConfigSet,
+	"method.network.switch.mode":             netSwitchMode,
+	"method.net.topo.get":                    netTopoGet,
+	"method.net.topo.set":                    netTopoSet,
+	"method.net.topo.clear":                  netTopoClear,
+	"method.common.upper.sync":               commonSync,
+	"method.common.lower.sync":               commonSync,
+	"method.app.runmode":                     appRunmode,
+	"method.device.set.bootMode":             deviceSetBootMode,
+	"method.device.set.user.name":            deviceSetUserName,
+	"method.image.copy":                      imageCopy,
+	"method.reboot":                          rebootAlias,
+	"method.shutdown":                        shutdownAlias,
 	"method.property.config.batch.get":       propertyBatch,
 	"method.property.config.refresh":         propertyBatch,
 	"method.property.get":                    propertyGet,
@@ -584,4 +601,59 @@ func usbStatus(a *Agent, p map[string]any) (map[string]any, error) {
 		state = "disabled"
 	}
 	return ok(map[string]any{"disableUSB": off, "state": state, "devices": []any{}}), nil
+}
+
+// --- Windows guest agent methods -----------------------------------------
+
+func rebootAlias(a *Agent, p map[string]any) (map[string]any, error) {
+	return a.systemAction("reboot", "reboot")
+}
+
+func shutdownAlias(a *Agent, p map[string]any) (map[string]any, error) {
+	return a.systemAction("shutdown", "poweroff")
+}
+
+func appRunmode(a *Agent, p map[string]any) (map[string]any, error) {
+	return ok(map[string]any{"runmode": a.mode()}), nil
+}
+
+func deviceSetBootMode(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("bootmode.json", p)
+	return ok(map[string]any{"bootMode": common.Int(p, "bootMode", 0), "delayTime": common.Int(p, "delayTime", 0)}), nil
+}
+
+func deviceSetUserName(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("username.json", p)
+	return ok(map[string]any{"userName": common.Str(p, "userName")}), nil
+}
+
+func imageCopy(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("image-copy.json", map[string]any{"params": p, "at": common.Now()})
+	return ok(map[string]any{"accepted": true, "taskId": common.RandomID(8)}), nil
+}
+
+func netSwitchMode(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("netmode.json", p)
+	return ok(map[string]any{"mode": common.Int(p, "mode", 0)}), nil
+}
+
+func netTopoGet(a *Agent, p map[string]any) (map[string]any, error) {
+	out := map[string]any{}
+	_ = a.readState("nettopo.json", &out)
+	return ok(out), nil
+}
+
+func netTopoSet(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("nettopo.json", p)
+	return ok(map[string]any{"config": p}), nil
+}
+
+func netTopoClear(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("nettopo.json", map[string]any{})
+	return ok(map[string]any{}), nil
+}
+
+func commonSync(a *Agent, p map[string]any) (map[string]any, error) {
+	_ = a.writeState("common-sync.json", map[string]any{"params": p, "at": common.Now()})
+	return ok(map[string]any{"accepted": true}), nil
 }

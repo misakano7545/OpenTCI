@@ -289,3 +289,36 @@ func TestShellHomeScreen(t *testing.T) {
 		t.Fatalf("bad image name should be 400, got %d", code)
 	}
 }
+
+// The Windows guest agent (SeewoGuestAgent.exe) registers 15 method names that
+// the Linux host side does not; every one must dispatch without "unknown method".
+func TestWindowsOnlyMethods(t *testing.T) {
+	a := newTestAgent(t)
+	names := []string{
+		"method.app.runmode", "method.common.lower.sync", "method.common.upper.sync",
+		"method.device.set.bootMode", "method.device.set.user.name", "method.image.copy",
+		"method.net.topo.clear", "method.net.topo.get", "method.net.topo.set",
+		"method.network.config.set", "method.network.set.netConfig", "method.network.switch.mode",
+		"method.reboot", "method.shutdown", "method.system.networkConfig",
+	}
+	for _, n := range names {
+		res, err := a.Dispatch(n, map[string]any{"mode": 1, "bootMode": 1, "userName": "u"})
+		if err != nil || res["success"] != true {
+			t.Fatalf("%s = %v, %v", n, res, err)
+		}
+	}
+	// net.topo round trip
+	if _, err := a.Dispatch("method.net.topo.set", map[string]any{"topo": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := a.Dispatch("method.net.topo.get", nil); res["topo"] != "x" {
+		t.Fatalf("net.topo.get = %v", res)
+	}
+	if res, _ := a.Dispatch("method.net.topo.clear", nil); len(res) != 1 || res["success"] != true {
+		t.Fatalf("net.topo.clear = %v", res)
+	}
+	// system actions stay dry-run unless OTCI_GT_ALLOW_SYSTEM_ACTIONS=1
+	if res, _ := a.Dispatch("method.reboot", nil); res["dryRun"] != true {
+		t.Fatalf("method.reboot = %v", res)
+	}
+}
