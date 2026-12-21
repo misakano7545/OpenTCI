@@ -3,7 +3,7 @@ package guesttool
 import (
 	"encoding/json"
 	"net/http"
-	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -69,35 +69,49 @@ func (a *Agent) localWSHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = conn.WriteJSON(map[string]any{"messageId": req.id(), "traceId": req.TraceID, "code": "000000", "message": "success", "data": res})
 		if method == "method.imageImport.import" {
-			go a.pushImportProgress(conn, req.TraceID, common.Str(req.params(), "transferId"))
+			id := common.FirstNonEmpty(common.Str(req.params(), "transferId"), common.Str(res, "taskId"))
+			go a.pushImportProgress(conn, req.TraceID, id)
 		}
 	}
 }
 
-// pushImportProgress emits method.imageImport.progress events for one import.
+// pushImportProgress emits method.imageImport.progress events for one import
+// by polling the transfer state file until it completes or fails.
 func (a *Agent) pushImportProgress(conn *websocket.Conn, traceID any, transferID string) {
-	steps := []int{0, 50, 100}
-	total := int64(0)
-	if imgs, err := os.ReadDir(a.cfg.DiskDir); err == nil {
-		for _, e := range imgs {
-			if info, err := e.Info(); err == nil {
-				total += info.Size()
-			}
-		}
-	}
-	for _, p := range steps {
-		time.Sleep(50 * time.Millisecond)
-		err := conn.WriteJSON(map[string]any{
-			"method": "method.imageImport.progress", "traceId": traceID, "code": "000000",
-			"param": map[string]any{"transfer": map[string]any{
-				"transferId": transferID, "transferType": 4,
-				"alreadyTransSize": total * int64(p) / 100, "progress": p,
-				"speed": 0, "state": map[bool]int{true: 2, false: 1}[p == 100],
-			}},
-		})
-		if err != nil {
+	for i := 0; i < 3600; i++ {
+		var st map[string]any
+		if !a.readState("download-"+filepath.Base(transferID)+".json", &st) {
 			return
 		}
+		withProgress(st)
+		status, _ := st["status"].(string)
+		progress, _ := st["progress"].(int)
+		done, _ := st["bytes"].(float64)
+		code := 1
+		if status == "completed" {
+			code, progress = 2, 100
+		}
+		if status == "failed" {
+			code = 3
+		}
+		payload := map[string]any{
+			"transferId": transferID, "transferType": 4,
+			"alreadyTransSize": int64(done), "progress": progress,
+			"speed": 0, "state": code,
+		}
+		if msg, _ := st["error"].(string); msg != "" {
+			payload["message"] = msg
+		}
+		if err := conn.WriteJSON(map[string]any{
+			"method": "method.imageImport.progress", "traceId": traceID, "code": "000000",
+			"param": map[string]any{"transfer": payload},
+		}); err != nil {
+			return
+		}
+		if status == "completed" || status == "failed" {
+			return
+		}
+		time.Sleep(time.Second)
 	}
 }
 

@@ -1,6 +1,7 @@
 package console
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
@@ -885,8 +886,105 @@ func (s *Server) hDistributeStart(w http.ResponseWriter, r *http.Request, c *Ctx
 			return
 		}
 	}
+	// Server -> terminal push: each device fetches the full image over HTTP,
+	// verifies sha256 and arms BootGuestOS=1 (GuestTool method.image.downloadImage).
+	if src != "" {
+		if st, err := os.Stat(src); err == nil && !st.IsDir() {
+			t := s.newBlankTask("distribute", map[string]any{"plan": plan, "source": src, "devices": c.JSON["devices"]})
+			t.Status = "running"
+			go s.pushImageToDevices(t.ID, r, src, c.JSON["devices"])
+			common.OK(w, map[string]any{"taskId": t.ID, "task": t})
+			return
+		}
+	}
 	t := s.newTask("distribute", map[string]any{"plan": plan, "devices": c.JSON["devices"], "receiveDriveInfos": c.JSON["receiveDriveInfos"], "overwrite": c.JSON["overwrite"]}, 10)
 	common.OK(w, map[string]any{"taskId": t.ID, "task": t})
+}
+
+// deviceTargetNames flattens the devices field (string or map entries) to keys.
+func deviceTargetNames(devices any) []string {
+	var out []string
+	if arr, ok := devices.([]any); ok {
+		for _, v := range arr {
+			switch t := v.(type) {
+			case string:
+				out = append(out, t)
+			case map[string]any:
+				if n := common.FirstNonEmpty(common.Str(t, "ip"), common.Str(t, "mac"), common.Str(t, "name")); n != "" {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func sha256File(path string) (string, int64) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, _ := io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil)), n
+}
+
+// pushImageToDevices sends method.image.downloadImage to each target over its
+// persistent signal link and records per-device acceptance in the task.
+func (s *Server) pushImageToDevices(taskID string, r *http.Request, src string, devices any) {
+	digest, size := sha256File(src)
+	rel, err := filepath.Rel(s.cfg.DataDir, src)
+	if err != nil {
+		s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = "镜像不在数据目录内" })
+		return
+	}
+	base := common.FirstNonEmpty(os.Getenv("OTCI_CONSOLE_PUBLIC_URL"), "http://"+r.Host)
+	url := base + "/download?path=" + url.QueryEscape(filepath.ToSlash(rel))
+	params := map[string]any{"url": url, "name": filepath.Base(src), "sha256": digest, "size": size}
+	all, _ := s.queryDevices("")
+	results := []map[string]any{}
+	allOK := true
+	for _, key := range deviceTargetNames(devices) {
+		mac := normalizeMAC(key)
+		var found *Device
+		for i := range all {
+			if all[i].MAC == mac || all[i].IP == key || all[i].Name == key {
+				found = &all[i]
+				break
+			}
+		}
+		entry := map[string]any{"target": key, "success": false, "delivered": false}
+		if found == nil {
+			entry["message"] = "设备不存在"
+		} else if found.IP == "" {
+			entry["message"] = "设备缺少 IP"
+		} else {
+			entry["mac"], entry["ip"] = found.MAC, found.IP
+			rep, err := s.devices.get(s.signalAddr(found.IP)).call(context.Background(), "method.image.downloadImage", params, s.cfg.SignKey)
+			if err != nil {
+				entry["message"] = err.Error()
+			} else {
+				entry["success"], entry["delivered"] = true, true
+				if tid, ok := rep.Result["taskId"].(string); ok {
+					entry["transferId"] = tid
+				}
+			}
+		}
+		if ok, _ := entry["success"].(bool); !ok {
+			allOK = false
+		}
+		results = append(results, entry)
+	}
+	status := "completed"
+	if !allOK {
+		status = "failed"
+	}
+	s.updateTask(taskID, func(t *Task) {
+		t.Status = status
+		t.Progress = 100
+		t.Result = map[string]any{"url": url, "sha256": digest, "size": size, "results": results}
+	})
 }
 
 func (s *Server) hLocalDistributeStart(w http.ResponseWriter, r *http.Request, c *Ctx) {

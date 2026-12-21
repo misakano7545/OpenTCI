@@ -56,13 +56,17 @@
 - 控制台图形界面（登录/输密码、首次初始化向导、管理界面）与 Live 安装界面（选盘→确认→`otci-install` 进度→重启）：本地浏览器实测登录、向导、各管理页与分组创建；Live 安装页与已安装后的管理页由 `Test VM` 断言（`INSTALL-GUI-OK`、`INSTALL-DISKS-OK`、`CONSOLE-GUI-OK`）。
 - 控制台写接口：`/api/device/net-refresh`、`/api/device/clear-tci-recyclebin` 与顶层 `mac` 形态的 `/api/devices/command` 已改为经终端 `:12377/signal` 持久连接真实下发（单测 `TestConsoleDeviceShortcutDispatch`）。
 - `diskvar` 512B 块除固定控制变量外新增 `0x100` 扩展表，可回退保存任意固件拒绝的新变量名（单测 + VM `OtciProbe` 校验）。
+- **服务器 → 终端镜像下发（端到端）**：控制台 `hDistributeStart` 向终端信令下发 `method.image.downloadImage {url,name,sha256,size}`，GuestTool 异步 HTTP 下载、SHA-256 校验（不符即删并置 failed）、落盘 `/mnt/disk/<name>`、写 `current-image.json` + `BootGuestOS=1`，`boot-prepare.sh` 下次启动优先使用该镜像；`method.image.downloadStatus` 查询；`method.image.rollback` 回到上一版（`previous-image.json`）。单测 `TestConsoleImagePushToTerminal`、`TestImageDownloadHTTP`、`TestImageSwitchAndRollback`；`method.imageImport.import` 改为真实本地拷贝并按字节推送进度（不再有 0/50/100 模拟）。
+- **终端无虚拟化层**：桌面镜像包列表移除 `qemu-system-x86_64`/`ovmf`，构建脚本断言镜像内不得存在 `qemu-system-x86_64`；引导只走 `otci-tci`（kexec）或 `OTCIBOOT.EFI`。`x11vnc` 仅本地调试/CI 抓帧（ADR-0004）。
+- **离线可用检查**：`Test VM` 的 `desktop-checks.sh` 在 standalone + 不可达控制台地址下启动 GuestTool 并验证本地 API（`OFFLINE-LOCAL-OK`）。
+- **内容与方法**：`docs/adr/0001`–`0006` 记录终端引导边界、下发协议、双模式语义、管理面/计算面分离、版本回滚、安全基线。
 
 仍受限、无法在本机/CI 覆盖的部分：
 
 - **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖，真实主板/网卡/显卡驱动兼容性需在目标机器验证。
 - **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现，未与原厂专有二进制做逐包比对（原厂二进制不可分发）。
 - **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时写入 diskvar 扩展表；真实固件需允许写入或预置变量，diskvar 仅作后备（单变量名/值不含 `=`、NUL、换行；单块约 240 字节扩展空间）。
-- **RE 静态不可判定项**：15 个 `method.*` 逐字段、`swos-ability` 注册/OTA 字段等在 `SeewoTCI/RE/docs/逆向说明.md` §7 中记录为不可静态还原（逆向侧天花板，不影响本仓库运行）。
+- **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 11–13 轮全量反编译，266,353 个函数 99.97% 已解）确认：15 个 `method.*` 逐字段与 `swos-ability` 注册/OTA 字段无静态字面量；本轮复核未发现影响 OpenTCI 协议的新增可判定项（`12376` 侧 `no_handle` 列表与 GuestAgent 侧方法归属见 `DYNAMIC_NOTES.md` §10）。
 - **磁盘分区扩容 / 真机数据盘布局**：差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
 
 ## 5. 安全说明

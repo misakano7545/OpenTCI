@@ -38,12 +38,13 @@
 - Web UI：内嵌静态前端（`internal/console/web/index.html`）——密码登录界面、首次初始化向导（写入用户偏好 `setupDone`）、侧栏管理界面（概览、终端管理、分组管理、镜像管理、计划策略、网络服务、用户与角色、审计日志、系统设置），页面数据全部来自真实 API；`/console` 直达管理界面。
 - 内置安装页面：Live 启动（无 `/etc/otci/installed`）时 `GET /` 返回 `internal/console/web/install.html`，通过 `GET /install/api/disks`（读 `/sys/block`）、`POST /install/api/start`（`otci-install --yes <disk>`，异步捕获输出）、`GET /install/api/status`、`POST /install/api/reboot` 完成选盘→确认→进度→重启；这组 `/install/api/*` 特殊路径不在 193 条业务路由表内，未安装时无需登录，已安装返回 409。
 - 系统集成：PXE/DHCP/FRP/云端 SSE 等以状态与配置文件方式编排（`<dataDir>/pxe/runtime-context.json`、`<dataDir>/dhcp-config.json`），Websockify 为真实 WebSocket→TCP 代理；镜像编辑分享写入 `image_edit_shares` 表；日志导出生成本地 ZIP。
+- 镜像下发：`hDistributeStart` 在源文件存在且给出设备时，通过设备信令池向终端发 `method.image.downloadImage`（`/download?path=images/<name>` + SHA-256），任务记录逐设备 `delivered`/`transferId`；给出 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时保留本地目录复制。设计依据 [ADR-0002](adr/0002-server-to-terminal-image-delivery.md)。
 
 ## 3. 镜像服务 `otci-imgservice`
 
 - 路由：58 条，覆盖 hello、审计、文件（列表/上传/详情/删除）、目录（CRUD/树/移动）、镜像（CRUD/克隆）、版本（CRUD/保存）、镜像组（CRUD/克隆/取消克隆/回滚/移动/进度/下载状态/版本校验）、镜像组版本（CRUD/注册/保存/共享开关）、虚拟机（列表/创建/详情/删除/启停/暂停/恢复/重启/共享目录）与 VNC WebSocket 代理。
 - 存储：SQLite（`<dataDir>/imgservice.db`）；文件 blob 位于 `<storageDir>/files/<uuid>`；VM 共享目录 `<dataDir>/share`。
-- 虚拟机：配置 `OTCI_QEMU_BIN` 且可执行时，启动/重启会真实拉起 QEMU（`-vnc 127.0.0.1:1`、user-net），否则以状态机记录（`qemu_pid=0`）。
+- 虚拟机：配置 `OTCI_QEMU_BIN` 且可执行时，启动/重启会真实拉起 QEMU（`-vnc 127.0.0.1:1`、user-net），否则以状态机记录（`qemu_pid=0`）。仅用于镜像管理/校验会话，**不是**云桌面交付路径（[ADR-0004](adr/0004-management-compute-plane-separation.md)）。
 - VNC：`GET /vnc_server` 在 WebSocket 升级后连接 `OTCI_VNC_HOST`（默认 `127.0.0.1:5901`）并双向转发；非 WebSocket 请求返回服务信息。
 - 鉴权：面向受信管理网络；控制台/终端调用时携带 `token` 头。部署时请置于受控网络或反向代理之后。
 

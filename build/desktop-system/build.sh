@@ -21,19 +21,21 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
-    qemu-system-x86_64 qemu-img ovmf device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
+    qemu-img device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
-# QEMU/qemu-nbd expose QCOW2 guest images as block devices; dmsetup maps the
-# virtual disk, kexec switches into the guest kernel without a firmware reboot.
-for bin in qemu-system-x86_64 qemu-img qemu-nbd dmsetup kexec; do
+# The terminal never runs a hypervisor: qemu-img/qemu-nbd only expose QCOW2
+# images as block devices (dmsetup maps them), kexec switches into the guest
+# kernel, and OTCIBOOT.EFI chainloads the guest EFI loader from firmware.
+for bin in qemu-img qemu-nbd dmsetup kexec; do
     found=""
     for d in /usr/bin /usr/sbin /sbin /bin; do
         if [ -x "$rootfs/$d/$bin" ]; then found=1; break; fi
     done
     [ -n "$found" ] || die "$bin missing from desktop image"
 done
-log "QEMU: $(chroot "$rootfs" /usr/bin/qemu-system-x86_64 --version | head -1)"
+if [ -e "$rootfs/usr/bin/qemu-system-x86_64" ]; then die "desktop image must not ship a hypervisor (qemu-system-x86_64)"; fi
+log "TCI disk tools: $(chroot "$rootfs" /usr/bin/qemu-img --version | head -1)"
 chroot "$rootfs" ssh-keygen -A >/dev/null 2>&1 || true
 cleanup_rootfs_mounts "$rootfs"
 

@@ -2,6 +2,8 @@ package guesttool
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -543,17 +545,21 @@ func TestLocalWSEnvelopeAndImport(t *testing.T) {
 		t.Fatalf("images = %v", imgs)
 	}
 
-	// Import returns success and pushes progress events.
-	if err := conn.WriteJSON(map[string]any{"messageId": "m2", "traceId": "t2", "method": "method.imageImport.import", "param": map[string]any{"transferId": "tr1"}, "timestamp": time.Now().Unix()}); err != nil {
+	// Import copies the source file into the disk dir and pushes real progress.
+	src := filepath.Join(t.TempDir(), "imported.qcow2")
+	if err := os.WriteFile(src, []byte("imported-image-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"messageId": "m2", "traceId": "t2", "method": "method.imageImport.import", "param": map[string]any{"transferId": "tr1", "path": src}, "timestamp": time.Now().Unix()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.ReadJSON(&resp); err != nil || resp["code"] != "000000" {
 		t.Fatalf("import reply = %v %v", resp, err)
 	}
-	last := 0
-	for i := 0; i < 3; i++ {
+	last, st := 0, 0
+	for {
 		if err := conn.ReadJSON(&resp); err != nil {
-			t.Fatalf("progress %d: %v", i, err)
+			t.Fatalf("progress: %v", err)
 		}
 		if resp["method"] != "method.imageImport.progress" {
 			t.Fatalf("unexpected push: %v", resp)
@@ -563,9 +569,92 @@ func TestLocalWSEnvelopeAndImport(t *testing.T) {
 			t.Fatalf("transfer id = %v", tr)
 		}
 		last = int(tr["progress"].(float64))
+		st = int(tr["state"].(float64))
+		if st == 2 {
+			break
+		}
 	}
 	if last != 100 {
 		t.Fatalf("final progress = %d", last)
+	}
+	if got, err := os.ReadFile(filepath.Join(a.cfg.DiskDir, "imported.qcow2")); err != nil || string(got) != "imported-image-bytes" {
+		t.Fatalf("imported file = %q %v", got, err)
+	}
+	if a.efiVars()["BootGuestOS"] != "1" {
+		t.Fatalf("import did not arm BootGuestOS: %v", a.efiVars())
+	}
+	// Missing source is rejected instead of reporting a fake success.
+	if _, err := a.Dispatch("method.imageImport.import", map[string]any{"transferId": "tr2"}); err == nil {
+		t.Fatal("expected error when images lack a path")
+	}
+}
+
+func TestImageDownloadHTTP(t *testing.T) {
+	payload := bytes.Repeat([]byte("qcow2-block-"), 4096)
+	sum := sha256.Sum256(payload)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/download" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	a := newTestAgent(t)
+
+	// Good download: lands in disk dir, arms BootGuestOS=1.
+	res, err := a.Dispatch("method.image.downloadImage", map[string]any{
+		"url": srv.URL + "/download", "name": "win10.qcow2", "sha256": hex.EncodeToString(sum[:]), "size": len(payload),
+	})
+	if err != nil || res["accepted"] != true {
+		t.Fatalf("downloadImage: %v %v", res, err)
+	}
+	id := res["taskId"].(string)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		st, _ := a.Dispatch("method.image.downloadStatus", map[string]any{"taskId": id})
+		if st["status"] == "completed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("download did not complete: %v", st)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got, _ := os.ReadFile(filepath.Join(a.cfg.DiskDir, "win10.qcow2")); len(got) != len(payload) {
+		t.Fatalf("downloaded size = %d", len(got))
+	}
+	if a.efiVars()["BootGuestOS"] != "1" {
+		t.Fatal("download did not arm BootGuestOS")
+	}
+	var cur map[string]any
+	if !a.readState("current-image.json", &cur) || cur["imageAliasName"] != "win10.qcow2" {
+		t.Fatalf("current image = %v", cur)
+	}
+
+	// sha256 mismatch: rejected and no image left behind.
+	bad, err := a.Dispatch("method.image.downloadImage", map[string]any{
+		"url": srv.URL + "/download", "name": "bad.qcow2", "sha256": strings.Repeat("0", 64),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		st, _ := a.Dispatch("method.image.downloadStatus", map[string]any{"taskId": bad["taskId"]})
+		if st["status"] == "failed" {
+			if st["error"] != "sha256 mismatch" {
+				t.Fatalf("failed state = %v", st)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("bad download did not fail: %v", st)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(a.cfg.DiskDir, "bad.qcow2")); !os.IsNotExist(err) {
+		t.Fatal("bad image should not exist")
 	}
 }
 
@@ -677,5 +766,30 @@ func TestObservedLocalWSMethods(t *testing.T) {
 	}
 	if a.efiVars()["BootGuestOS"] != "1" {
 		t.Fatalf("image.load did not arm BootGuestOS: %v", a.efiVars())
+	}
+}
+
+func TestImageSwitchAndRollback(t *testing.T) {
+	a := newTestAgent(t)
+	if _, err := a.Dispatch("method.image.rollback", nil); err == nil {
+		t.Fatal("rollback without a previous image should fail")
+	}
+	if _, err := a.Dispatch("method.device.switch.image", map[string]any{"versionId": "v1", "imageAliasName": "os1.qcow2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Dispatch("method.device.switch.image", map[string]any{"versionId": "v2", "imageAliasName": "os2.qcow2"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Dispatch("method.image.rollback", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := res["image"].(map[string]any)
+	if img["imageAliasName"] != "os1.qcow2" {
+		t.Fatalf("rollback image = %v", img)
+	}
+	var cur map[string]any
+	if !a.readState("current-image.json", &cur) || cur["imageAliasName"] != "os1.qcow2" {
+		t.Fatalf("current after rollback = %v", cur)
 	}
 }

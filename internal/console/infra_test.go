@@ -3,6 +3,8 @@ package console_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -345,5 +347,88 @@ func TestConsoleDeviceShortcutDispatch(t *testing.T) {
 	want := []string{"method.device.net.refresh", "method.device.clear.tci.recyclebin", "method.device.shutdown"}
 	if strings.Join(seen, ",") != strings.Join(want, ",") {
 		t.Fatalf("methods seen = %v, want %v", seen, want)
+	}
+}
+
+func TestConsoleImagePushToTerminal(t *testing.T) {
+	var mu sync.Mutex
+	var got map[string]any
+	up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			var req map[string]any
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			if req["method"] == "method.image.downloadImage" {
+				mu.Lock()
+				got = req
+				mu.Unlock()
+				_ = conn.WriteJSON(map[string]any{"id": req["id"], "code": 0, "message": "ok", "result": map[string]any{"taskId": "dl-1", "accepted": true}})
+			} else {
+				_ = conn.WriteJSON(map[string]any{"id": req["id"], "code": 0, "message": "ok", "result": map[string]any{}})
+			}
+		}
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	t.Setenv("OTCI_DEVICE_SIGNAL_PORT", port)
+	s, c := newTestServer(t)
+	imgDir := filepath.Join(s.Config().DataDir, "images")
+	if err := os.MkdirAll(imgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("fake-qcow2-image-payload")
+	if err := os.WriteFile(filepath.Join(imgDir, "win11.qcow2"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantSum := sha256.Sum256(payload)
+	if code, m := c.do("POST", "/device/register", map[string]any{"mac": "AA:BB:CC:DD:EE:99", "ip": "127.0.0.1", "name": "终端-下发", "online": true}, nil); code != 200 {
+		t.Fatalf("register: %d %v", code, m)
+	}
+	code, m := c.do("POST", "/api/image/task/distribute/plan", map[string]any{"imgGId": "g1", "imageName": "win11.qcow2", "deviceIps": []string{"127.0.0.1"}}, nil)
+	if code != 200 {
+		t.Fatalf("plan: %d %v", code, m)
+	}
+	planID := dataOf(m)["planId"].(string)
+	code, m = c.do("POST", "/api/image/task/distribute/start", map[string]any{"planId": planID, "devices": []string{"127.0.0.1"}}, nil)
+	if code != 200 {
+		t.Fatalf("start: %d %v", code, m)
+	}
+	taskID := dataOf(m)["taskId"].(string)
+	var task map[string]any
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		_, tm := c.do("GET", "/api/image/task?id="+taskID, nil, nil)
+		task = dataOf(tm)
+		if task["status"] == "completed" || task["status"] == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if task["status"] != "completed" {
+		t.Fatalf("task = %v", task)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got == nil {
+		t.Fatal("terminal never received method.image.downloadImage")
+	}
+	params := got["params"].(map[string]any)
+	if params["name"] != "win11.qcow2" || params["sha256"] != hex.EncodeToString(wantSum[:]) {
+		t.Fatalf("params = %v", params)
+	}
+	if u, _ := params["url"].(string); !strings.Contains(u, "/download?path=images%2Fwin11.qcow2") {
+		t.Fatalf("url = %q", u)
+	}
+	res := task["result"].(map[string]any)
+	entries := res["results"].([]any)
+	if len(entries) != 1 || entries[0].(map[string]any)["delivered"] != true {
+		t.Fatalf("results = %v", res)
 	}
 }

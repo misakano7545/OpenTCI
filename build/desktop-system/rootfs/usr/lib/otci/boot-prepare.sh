@@ -53,6 +53,11 @@ if [ -x /usr/local/bin/otci-tci ]; then
     aslot="$(/usr/local/bin/otci-guesttool slot 2>/dev/null | sed -n 's/.*"active": "\([a-z0-9]*\)".*/\1/p' | head -1)"
     if [ -n "${aslot:-}" ] && [ -f "/mnt/disk/$aslot.qcow2" ]; then
         slot_img="/mnt/disk/$aslot.qcow2"
+    # A downloaded/imported/selected image (current-image.json) wins over glob order.
+    cimg="$(sed -n 's/.*"imageAliasName": "\([^"]*\)".*/\1/p' /var/lib/otci-guesttool/state/current-image.json 2>/dev/null | head -1)"
+    if [ -n "${cimg:-}" ] && [ -f "/mnt/disk/$cimg" ]; then
+        slot_img="/mnt/disk/$cimg"
+    fi
     fi
     for img in ${slot_img:-/mnt/disk/*.qcow2}; do
         case "$img" in

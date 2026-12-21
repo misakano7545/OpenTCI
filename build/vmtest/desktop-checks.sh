@@ -25,6 +25,24 @@ otci-guesttool efivar set BootOrder 42
 od -An -tx1 "$VDIR/BootOrder-$VGUID"
 otci-guesttool efivar get BootOrder || true
 ls "$VDIR/BootOrder-$VGUID" >/dev/null
+echo "== offline standalone guesttool (console unreachable)"
+rm -rf /tmp/offline-gt
+OTCI_GT_DATA_DIR=/tmp/offline-gt OTCI_GT_MODE=standalone OTCI_GT_CONSOLE_URL=http://127.0.0.1:9 \
+  OTCI_GT_HTTP_ADDR=127.0.0.1:39611 OTCI_GT_SIGNAL_ADDR=127.0.0.1:12391 \
+  OTCI_GT_ABILITY_ADDR=127.0.0.1:39612 OTCI_GT_LOCALWS_ADDR=127.0.0.1:12392 \
+  OTCI_GT_FILE_ADDR=127.0.0.1:12393 otci-guesttool serve >/tmp/offline-gt.log 2>&1 &
+GT=$!
+i=0
+while [ $i -lt 30 ]; do
+    if curl -sf http://127.0.0.1:39611/health >/dev/null 2>&1; then break; fi
+    sleep 0.5
+    i=$((i + 1))
+done
+curl -sf http://127.0.0.1:39611/api/v1/device | grep -q '"mode":"standalone"'
+curl -sf http://127.0.0.1:39611/api/v1/platform | grep -q '"platform":"opentci"'
+kill $GT 2>/dev/null || true
+wait $GT 2>/dev/null || true
+echo "OFFLINE-LOCAL-OK"
 echo "== new firmware var -> diskvar fallback"
 if otci-guesttool efivar set OtciProbe 1 2>/dev/null; then
     echo "OVMF accepted a brand new variable"
