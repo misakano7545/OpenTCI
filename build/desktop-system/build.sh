@@ -61,6 +61,9 @@ install_binaries "$rootfs" "$BIN_DIR" otci-guesttool otci-tci
 install -m 0755 build/alpine/install-to-disk.sh "$rootfs/usr/local/bin/otci-install"
 
 cp -a build/desktop-system/rootfs/. "$rootfs/"
+# Overlay files come from the git checkout (runner uid); /root must stay root-owned
+# or sshd StrictModes rejects /root/.ssh/authorized_keys.
+chown -R 0:0 "$rootfs/root"
 chmod +x "$rootfs"/etc/init.d/* "$rootfs"/usr/lib/otci/* "$rootfs"/usr/local/bin/* 2>/dev/null || true
 # Load the nbd module at boot so otci-tci can map QCOW2 images.
 mkdir -p "$rootfs/etc"; grep -qx nbd "$rootfs/etc/modules" 2>/dev/null || echo nbd >> "$rootfs/etc/modules"
