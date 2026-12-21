@@ -159,6 +159,8 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 - 多系统共存（2、3、…、n 个系统）：`otci-install --yes --root-part /dev/sdXn --esp-part /dev/sdXm` 只格式化指定根分区，不重建分区表、不写 MBR、不动 `\EFI\BOOT` 和其它系统的 loader。每个系统装自己的 loader 到 ESP `\EFI\misakaos\grubx64.efi`，并把一条按根分区 UUID 索引的菜单项追加到共享菜单 `\EFI\misakaos\menu.cfg`；各系统根分区自己的 `grub.cfg` 只是 `configfile` 指向该共享菜单，所以安装第 2…n 个系统后菜单里会累积所有条目标。再用 `efibootmgr -c` 添加一条 `MisakaOS` 固件启动项（不改动其它启动项与顺序）。无参数运行 `otci-install` 会列出磁盘与全部分区（名称/大小/文件系统/标签/UUID）供选择。
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
 - 云桌面系统 OpenRC 服务：`otci-bootmode`（解析 `bootenv` 与 pending reset，输出 `/run/otci/boot-decision.json`）、`otci-guesttool`。
+- 终端主界面（kiosk）：tty7 上的 X 会话用 luakit 全屏显示 `http://127.0.0.1:39601/shell`（服务端渲染：品牌/设备信息面板/镜像卡片/底部 5 键），无激活横幅。
+- Windows 客机侧 GuestTool 属于 qcow2 里的 Windows 系统：用 `build/guesttool/inject-qcow2.sh <image.qcow2> <otci-guesttool.exe>` 离线注入（复制到 `C:\Program Files\OpenTCI\guesttool`、Startup 启动项、`HKLM\...\Run` 注册表项合并），不在 Linux 宿主镜像里。
 - 默认网络：`eth0` DHCP；静态/DHCP 配网使用 `otci-network`：
 
 ```bash
