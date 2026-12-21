@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,5 +246,45 @@ func TestGuestWebUIAndRPC(t *testing.T) {
 	}
 	if code, _ := post(`{"method":"method.not.real"}`); code != 400 {
 		t.Fatalf("unknown method over rpc should be 400, got %d", code)
+	}
+}
+
+// TestShellHomeScreen covers the kiosk home page (OpenTCI 云桌面系统): brand,
+// device info panel, empty state, image cards and the start action.
+func TestShellHomeScreen(t *testing.T) {
+	a := newTestAgent(t)
+	srv := httptest.NewServer(a.localMux())
+	defer srv.Close()
+	get := func(path string) (int, string) {
+		r, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	if code, body := get("/shell"); code != 200 || !strings.Contains(body, "OpenTCI 云桌面系统 V1.0") || !strings.Contains(body, "暂无镜像") || strings.Contains(body, "%%") {
+		t.Fatalf("empty shell: %d %.200s", code, body)
+	}
+	_ = os.WriteFile(filepath.Join(a.cfg.DiskDir, "demo-win10.qcow2"), make([]byte, 4096), 0o644)
+	if _, body := get("/shell"); !strings.Contains(body, "共 1 个镜像") || !strings.Contains(body, "demo-win10.qcow2") || !strings.Contains(body, ">启动<") {
+		t.Fatalf("image card missing: %.300s", body)
+	}
+	if code, body := get("/shell/op?op=start&name=demo-win10.qcow2"); code != 200 || !strings.Contains(body, "正在启动镜像") {
+		t.Fatalf("start op: %d %.200s", code, body)
+	}
+	var cur map[string]any
+	if !a.readState("current-image.json", &cur) || cur["imageAliasName"] != "demo-win10.qcow2" {
+		t.Fatalf("current image not set: %v", cur)
+	}
+	if a.efiVars()["BootGuestOS"] != "1" {
+		t.Fatalf("BootGuestOS = %q", a.efiVars()["BootGuestOS"])
+	}
+	if code, body := get("/shell?view=about"); code != 200 || !strings.Contains(body, "关于 OpenTCI 云桌面系统") {
+		t.Fatalf("about view: %d", code)
+	}
+	if code, _ := get("/shell/op?op=start&name=../etc"); code != 400 {
+		t.Fatalf("bad image name should be 400, got %d", code)
 	}
 }

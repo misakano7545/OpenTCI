@@ -610,6 +610,8 @@ func (a *Agent) localMux() http.Handler {
 		}
 		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": res})
 	})
+	mux.HandleFunc("/shell", a.shellHandler)
+	mux.HandleFunc("/shell/", a.shellHandler)
 	mux.Handle("/", guestWebHandler())
 	return mux
 }
