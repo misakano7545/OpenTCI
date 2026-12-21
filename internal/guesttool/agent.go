@@ -628,6 +628,8 @@ func (a *Agent) localMux() http.Handler {
 	})
 	mux.HandleFunc("/shell", a.shellHandler)
 	mux.HandleFunc("/shell/", a.shellHandler)
+	mux.HandleFunc("/vnc", a.vncHandler)
+	mux.HandleFunc("/vnc/", a.vncHandler)
 	mux.HandleFunc("/install", a.installHandler)
 	mux.HandleFunc("/install/", a.installHandler)
 	mux.Handle("/", guestWebHandler())

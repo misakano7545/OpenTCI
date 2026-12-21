@@ -322,3 +322,62 @@ func TestWindowsOnlyMethods(t *testing.T) {
 		t.Fatalf("method.reboot = %v", res)
 	}
 }
+
+// The shell sub views: settings landing, editable sub pages, seat number,
+// import, sync and the noVNC page.
+func TestShellViews(t *testing.T) {
+	a := newTestAgent(t)
+	srv := httptest.NewServer(a.localMux())
+	defer srv.Close()
+
+	code, body := getBody(t, srv.URL+"/shell?view=settings")
+	if code != 200 || !strings.Contains(body, "座位号 / 设备编码") || !strings.Contains(body, "还原配置") || !strings.Contains(body, "远程协助") {
+		t.Fatalf("settings landing = %d, %s", code, body[:200])
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=seat")
+	if !strings.Contains(body, `name="value"`) || !strings.Contains(body, "save-seat") {
+		t.Fatalf("seat form missing: %s", body[:300])
+	}
+	// save the seat and see it back
+	_, body = getBody(t, srv.URL+"/shell/op?op=save-seat&value=A-12")
+	if !strings.Contains(body, "座位号已保存") {
+		t.Fatalf("seat save: %s", body[:300])
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=settings-restore")
+	if !strings.Contains(body, "restorePeriod") || !strings.Contains(body, "save-restore") {
+		t.Fatalf("restore form missing: %s", body[:300])
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=settings-device")
+	if !strings.Contains(body, "设备信息") {
+		t.Fatalf("device info page: %s", body[:300])
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=import")
+	if !strings.Contains(body, "镜像导入") {
+		t.Fatalf("import view: %s", body[:300])
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=sync")
+	if !strings.Contains(body, "镜像同传") || !strings.Contains(body, "空闲") {
+		t.Fatalf("sync view: %s", body[:300])
+	}
+	// noVNC page + embedded assets
+	_, body = getBody(t, srv.URL+"/vnc")
+	if !strings.Contains(body, "/vnc/novnc/core/rfb.js") {
+		t.Fatalf("vnc page missing script: %s", body[:200])
+	}
+	r, err := http.Get(srv.URL + "/vnc/novnc/core/rfb.js")
+	if err != nil || r.StatusCode != 200 {
+		t.Fatalf("rfb.js = %v, %v", r, err)
+	}
+	r.Body.Close()
+	r, err = http.Get(srv.URL + "/vnc/novnc/core/util/int.js")
+	if err != nil || r.StatusCode != 200 {
+		t.Fatalf("int.js = %v, %v", r, err)
+	}
+	r.Body.Close()
+	// ws proxy to a closed port: should still upgrade or fail cleanly, not panic
+	r, err = http.Get(srv.URL + "/vnc/ws")
+	if err != nil {
+		t.Fatalf("ws probe: %v", err)
+	}
+	r.Body.Close()
+}

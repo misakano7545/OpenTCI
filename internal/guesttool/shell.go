@@ -3,6 +3,7 @@ package guesttool
 import (
 	"html"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/misakano7545/OpenTCI/internal/common"
@@ -11,6 +12,13 @@ import (
 const shellCSS = `.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.count{font-size:13px;color:#9db6e0}
 .cards{display:flex;gap:18px;flex-wrap:wrap}
 .card{width:240px;border:1px solid rgba(96,150,255,.55);border-radius:16px;padding:16px;background:rgba(20,48,98,.55);text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.sett{border:1px solid rgba(96,150,255,.4);border-radius:14px;padding:14px 16px;background:rgba(20,48,98,.45);text-align:left}
+.sett h3{margin:0 0 10px;font-size:15px;color:#cfe0ff}
+.sett .row{display:flex;gap:8px;margin:8px 0;align-items:center;flex-wrap:wrap}
+.sett input,.sett select{background:rgba(4,12,30,.7);border:1px solid rgba(120,170,255,.3);border-radius:8px;color:#e8f0ff;padding:7px 10px;font-size:13px;min-width:0}
+.sett label{font-size:13px;color:#9db6e0}
+.kv2{margin:0}.kv2 b{width:96px}
 .card .os{font-size:13px;color:#9cc0ff;margin-bottom:8px}.card .imgname{font-size:14px;word-break:break-all;min-height:42px}
 .cardbtns{display:flex;gap:8px;margin-top:12px}.cardbtns .btn{flex:1;padding:7px 0}
 .empty{text-align:center;padding:26px 0 10px}.empty .box{font-size:60px;opacity:.9}.empty-t{margin-top:12px;font-size:16px}.empty-s{margin-top:10px;font-size:13px;color:#9db6e0}.empty-s a{color:#60a5fa}
@@ -64,6 +72,20 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 		body = `<div class="panel"><h2>网络</h2><div class="kv"><b>IP 地址</b><span>` + esc(strings.Join(ips, ", ")) + `</span></div><div class="kv"><b>MAC 地址</b><span>` + esc(strings.Join(macs, ", ")) + `</span></div><div class="kv"><b>控制台</b><span>` + esc(a.cfg.ConsoleURL) + `</span></div><div class="kv"><b>运行模式</b><span>` + esc(a.mode()) + `</span></div></div>`
 	case "about":
 		body = `<div class="panel"><h2>关于 ` + esc(b.Title) + `</h2><div class="kv"><b>版本</b><span>` + esc(a.cfg.Version) + `</span></div><div class="kv"><b>设备 ID</b><span>` + esc(a.str("deviceId")) + `</span></div><div class="kv"><b>活动槽位</b><span>` + esc(ActiveSlot()) + `</span></div><div class="kv"><b>项目</b><span>github.com/misakano7545/OpenTCI</span></div></div>`
+	case "vnc":
+		body = `<div class="panel"><h2>远程协助</h2><div class="kv"><b>说明</b><span>浏览器内直接查看/操作本机屏幕（noVNC）</span></div><div class="acts" style="margin-top:14px"><a class="btn" href="/vnc">打开远程协助</a><a class="btn ghost" href="/shell">返回</a></div></div>`
+	case "import":
+		body = a.importView(esc)
+	case "sync":
+		body = a.syncView(esc)
+	case "seat":
+		a.seatView(w, esc, seat)
+		return
+	case "settings":
+		body = a.settingsView(esc, info)
+	case "settings-default", "settings-restore", "settings-boot", "settings-connect", "settings-device", "settings-role", "settings-vdisk":
+		a.settingsSubPage(w, view, esc, info)
+		return
 	default:
 		if len(images) == 0 {
 			body = `<div class="panel"><h2>` + esc(b.Title) + ` ` + esc(b.Edition) + `</h2><div class="empty"><div class="box"><svg width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="#7fa8e8" stroke-width="1.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></div><div class="empty-t">暂无镜像，需要联系管理员进行添加</div><div class="empty-s">若您为管理员，可以<a href="/">登录</a>后自行添加</div></div></div>`
@@ -78,7 +100,7 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 		[2]string{"启动方式", "进入云桌面系统"},
 		[2]string{"磁盘还原", restore},
 	)
-	dock := `<div class="dock"><a href="/"><i>` + icoAdmin + `</i>管理员</a><a href="/shell?view=net"><i>` + icoNet + `</i>网络</a><a href="/"><i>` + icoSet + `</i>设置</a><a href="/shell?view=about"><i>` + icoAbout + `</i>关于</a><a href="/shell/op?op=poweroff"><i>` + icoPower + `</i>电源</a></div>`
+	dock := `<div class="dock"><a href="/"><i>` + icoAdmin + `</i>管理员</a><a href="/shell?view=net"><i>` + icoNet + `</i>网络</a><a href="/shell?view=settings"><i>` + icoSet + `</i>设置</a><a href="/shell?view=about"><i>` + icoAbout + `</i>关于</a><a href="/shell/op?op=poweroff"><i>` + icoPower + `</i>电源</a></div>`
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(uiPage(b, shellCSS, brandHeader(b, pairs)+`<div class="main">`+body+`</div>`+dock)))
 }
@@ -104,8 +126,74 @@ func (a *Agent) shellOp(w http.ResponseWriter, r *http.Request) {
 	case "poweroff":
 		_, _ = a.systemAction("shell.poweroff", "poweroff")
 		a.shellMessage(w, "正在关机…", "", "/shell")
+	case "save-seat":
+		v := r.URL.Query().Get("value")
+		a.deviceCodeEdit(map[string]any{"deviceCode": v})
+		a.shellMessage(w, "座位号已保存", common.FirstNonEmpty(v, "(空)"), "/shell?view=seat")
+	case "save-restore", "save-boot", "save-connect", "save-role":
+		a.saveSettingsOp(w, r)
+	case "import":
+		path := r.URL.Query().Get("path")
+		_, err := a.importImages(map[string]any{"path": path})
+		if err != nil {
+			a.shellMessage(w, "导入失败", err.Error(), "/shell?view=import")
+			return
+		}
+		a.shellMessage(w, "导入已开始", "进度见「镜像同传 / 导入」页。", "/shell?view=import")
+	case "send":
+		name := r.URL.Query().Get("name")
+		_, err := a.syncStartSend(map[string]any{"name": name})
+		if err != nil {
+			a.shellMessage(w, "发送失败", err.Error(), "/shell?view=sync")
+			return
+		}
+		a.shellMessage(w, "发送已开始", "对端在同传页接收。", "/shell?view=sync")
+	case "confirm-receive":
+		_, err := a.syncConfirmReceive(nil)
+		if err != nil {
+			a.shellMessage(w, "确认失败", err.Error(), "/shell?view=sync")
+			return
+		}
+		a.shellMessage(w, "已确认为当前镜像", "下次启动进入该镜像。", "/shell?view=sync")
+	case "sync-cancel":
+		a.syncCancel(nil)
+		a.shellMessage(w, "已取消", "", "/shell?view=sync")
 	default:
 		http.Error(w, "unknown op", http.StatusBadRequest)
+	}
+}
+
+// saveSettingsOp persists the no-JS settings forms (restore/boot/connect/role).
+func (a *Agent) saveSettingsOp(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	gs := func(k string) string { return q.Get(k) }
+	gi := func(k string, def int) int {
+		n, _ := strconv.Atoi(q.Get(k))
+		if n == 0 {
+			return def
+		}
+		return n
+	}
+	back := "/shell?view=settings"
+	switch r.URL.Query().Get("op") {
+	case "save-restore":
+		m := map[string]any{"guestRestoreMode": common.Int(map[string]any{"v": gs("restoreMode")}, "v", 0), "restorePeriod": gi("restorePeriod", 0)}
+		if _, err := a.Dispatch("method.device.set.restore.mode", m); err != nil {
+			a.shellMessage(w, "保存失败", err.Error(), back)
+			return
+		}
+		a.shellMessage(w, "还原配置已保存", "", "/shell?view=settings-restore")
+	case "save-boot":
+		_, _ = a.Dispatch("method.device.set.bootMode", map[string]any{"bootMode": 1, "delayTime": gi("delayTime", 0), "uefiDelayTime": gi("uefiDelayTime", 0)})
+		a.shellMessage(w, "启动配置已保存", "", "/shell?view=settings-boot")
+	case "save-connect":
+		if u := gs("consoleUrl"); u != "" {
+			_ = common.AtomicWriteFile("/etc/otci/console.url", []byte(u), 0o644)
+		}
+		a.shellMessage(w, "连接配置已保存", "重启后生效。", "/shell?view=settings-connect")
+	case "save-role":
+		a.setPropertyConfig(map[string]any{"key": "device_role", "value": gs("deviceRole")})
+		a.shellMessage(w, "设备角色已保存", "", "/shell?view=settings-role")
 	}
 }
 
