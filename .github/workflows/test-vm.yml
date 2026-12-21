@@ -167,7 +167,8 @@ jobs:
           OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
           cp "$OVMF_VARS" desktop-vars.fd
           qemu-img create -f qcow2 desktop-disk.qcow2 6G >/dev/null
-          qemu-system-x86_64 -machine q35 -m 3072 -smp 2 -display none -no-reboot \
+          # 4 GiB: the live rootfs (WebKit kiosk browser) boots from initramfs.
+          qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display none -no-reboot \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=desktop-vars.fd \
             -cdrom dist/desktop/opentci-desktop-2.6.1-x86_64.iso -boot d \
@@ -177,7 +178,7 @@ jobs:
           echo $! > desktop.pid
           SSH="ssh -i $RUNNER_TEMP/vmkey -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
           ok=0
-          for i in $(seq 1 180); do
+          for i in $(seq 1 300); do
             if $SSH true 2>/dev/null; then ok=1; break; fi
             sleep 2
           done
