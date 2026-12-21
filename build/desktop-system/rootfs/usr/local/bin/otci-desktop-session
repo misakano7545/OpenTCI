@@ -3,5 +3,6 @@
 if [ ! -f /etc/otci/installed ]; then
     exec sleep 86400
 fi
+export HOME=/root
 export DISPLAY=:0
 exec startx /usr/local/bin/otci-xsession

@@ -5,6 +5,6 @@ export LANG=C.UTF-8
 xsetroot -solid '#0b1729'
 [ -f /usr/share/otci/wallpaper.png ] && feh --no-fehbg --bg-fill /usr/share/otci/wallpaper.png
 tint2 >/var/log/otci-tint2.log 2>&1 &
-xterm -T "OpenTCI 终端" -fa "WenQuanYi Zen Hei Mono" -fs 10 -geometry 96x26+60+60 \
+xterm -T "OpenTCI 终端" -fa "WenQuanYi Zen Hei Mono" -fs 9 -geometry 72x22+400+300 \
     -bg '#0f1b2e' -fg '#e2e8f0' -e sh -c '/usr/local/bin/otci-terminal-info; exec sh' &
 exec openbox

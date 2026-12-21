@@ -203,7 +203,7 @@ menuentry "MisakaOS $VERSION (installed)" {
 EOF
     if [ "$DESKTOP" = 1 ]; then
         cat >> "$CFG" <<EOF
-menuentry "MisakaOS $VERSION (installed, 单机模式)" {
+menuentry "MisakaOS $VERSION (installed, standalone)" {
     linux /boot/vmlinuz-$KVER $CMDLINE otci.mode=standalone
     initrd /boot/initramfs-$KVER
 }

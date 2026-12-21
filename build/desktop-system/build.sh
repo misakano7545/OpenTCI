@@ -155,10 +155,10 @@ fi
 cmdline="rdinit=/sbin/init bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 quiet panic=10"
 # Two boot entries: linked runs under a console server (falls back to
 # standalone when no console URL is configured), standalone needs no server.
-standalone_entry="menuentry \"MisakaOS Desktop $VERSION (单机模式)\" {
+standalone_entry="menuentry \"MisakaOS Desktop $VERSION (standalone)\" {
     linux /boot/vmlinuz $cmdline otci.mode=standalone
     initrd /boot/initrd.gz
 }"
-build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION (联动模式)" "$cmdline otci.mode=linked" "$standalone_entry"
+build_grub_iso "$iso_dir" "$OUT_DIR/opentci-desktop-$VERSION-x86_64.iso" "MisakaOS Desktop $VERSION (linked)" "$cmdline otci.mode=linked" "$standalone_entry"
 echo "$VERSION" > "$OUT_DIR/VERSION"
 log "desktop system artifacts written to $OUT_DIR"

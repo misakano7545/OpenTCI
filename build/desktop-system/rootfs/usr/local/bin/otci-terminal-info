@@ -22,10 +22,9 @@ cat <<EOF
   运行模式    ${mode}
   活动槽位    $(field activeSlot)
   当前镜像    ${image}
-  系统版本    ${ver} (${field gtVersion})
+  系统版本    ${ver} ($(field gtVersion))
 
   桌面右键打开菜单：终端窗口 / 重启 / 关机
   GuestTool Web UI:  http://127.0.0.1:39601/
   Alt+F2 可切换到文本控制台
 EOF
-if [ -t 0 ]; then :; fi
