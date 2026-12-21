@@ -22,8 +22,13 @@ prepare_rootfs "$rootfs" "$mini" "$alpine_ver"
 rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-img device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
-    xorg-server xinit x11vnc openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
+    xorg-server xinit openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
+# x11vnc is a remote-display server; it is only for CI screen grabs and local
+# debugging, never part of the shipped TCI terminal (ADR-0004).
+if [ "${OTCI_DESKTOP_DEBUG_VNC:-0}" = "1" ]; then
+    rootfs_apk_add "$rootfs" x11vnc
+fi
 # The terminal never runs a hypervisor: qemu-img/qemu-nbd only expose QCOW2
 # images as block devices (dmsetup maps them), kexec switches into the guest
 # kernel, and OTCIBOOT.EFI chainloads the guest EFI loader from firmware.

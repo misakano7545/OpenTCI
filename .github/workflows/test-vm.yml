@@ -63,7 +63,7 @@ jobs:
             BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/server" \
             bash build/server-system/build.sh
           sudo -E env OTCI_VERSION="$OTCI_VERSION" OTCI_ROOT_SSH_KEY="$OTCI_ROOT_SSH_KEY" \
-            OTCI_UEFI_BIN="$PWD/dist/otciboot.efi" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/desktop" \
+            OTCI_DESKTOP_DEBUG_VNC=1 OTCI_UEFI_BIN="$PWD/dist/otciboot.efi" BIN_DIR="$PWD/dist/linux-amd64" OUT_DIR="$PWD/dist/desktop" \
             bash build/desktop-system/build.sh
           sudo chown -R "$(id -u):$(id -g)" dist
       - name: Boot server ISO in QEMU/OVMF and run checks
@@ -223,6 +223,37 @@ jobs:
           if [ "$ok" != 1 ]; then echo "installed desktop VM SSH timeout"; tail -120 desktop-installed-serial.log; kill "$(cat desktop-installed.pid)" || true; exit 1; fi
           $SSH 'cat /etc/otci/installed; findmnt -no SOURCE,FSTYPE /; otci-guesttool mode; otci-guesttool slot'
           kill "$(cat desktop-installed.pid)" || true
+      - name: Cross-VM image delivery (console pushes a 48 MiB image to the terminal)
+        run: |
+          set -euo pipefail
+          OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1 || true)
+          OVMF_VARS=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1 || true)
+          cp "$OVMF_VARS" server-e2e-vars.fd
+          qemu-system-x86_64 -machine q35 -m 2048 -smp 2 -display none -no-reboot \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=server-e2e-vars.fd \
+            -drive if=none,id=nvme0,file=server-disk.qcow2,format=qcow2 -device nvme,drive=nvme0,serial=otci0001 -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:13363-:33633 -device virtio-net-pci,netdev=n0 \
+            -serial file:server-e2e-serial.log &
+          echo $! > server-e2e.pid
+          cp "$OVMF_VARS" desktop-e2e-vars.fd
+          qemu-system-x86_64 -machine q35 -m 3072 -smp 2 -display none -no-reboot \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=desktop-e2e-vars.fd \
+            -drive file=desktop-disk.qcow2,format=qcow2,if=none,id=d0 -device ich9-ahci,id=ahci -device ide-hd,drive=d0,bus=ahci.0 -boot c \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2223-:22,hostfwd=tcp:127.0.0.1:12377-:12377 -device virtio-net-pci,netdev=n0 \
+            -serial file:desktop-e2e-serial.log &
+          echo $! > desktop-e2e.pid
+          SSH_S="ssh -i $RUNNER_TEMP/vmkey -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          SSH_D="ssh -i $RUNNER_TEMP/vmkey -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o ServerAliveInterval=10 root@127.0.0.1"
+          ok=0; for i in $(seq 1 180); do if $SSH_S true 2>/dev/null; then ok=1; break; fi; sleep 2; done
+          if [ "$ok" != 1 ]; then echo "e2e server VM SSH timeout"; tail -120 server-e2e-serial.log; kill "$(cat server-e2e.pid)" "$(cat desktop-e2e.pid)" 2>/dev/null || true; exit 1; fi
+          ok=0; for i in $(seq 1 180); do if $SSH_D true 2>/dev/null; then ok=1; break; fi; sleep 2; done
+          if [ "$ok" != 1 ]; then echo "e2e desktop VM SSH timeout"; tail -120 desktop-e2e-serial.log; kill "$(cat server-e2e.pid)" "$(cat desktop-e2e.pid)" 2>/dev/null || true; exit 1; fi
+          SHA=$($SSH_S 'head -c 50331648 /dev/urandom > /data/console/images/e2e.qcow2 && sha256sum /data/console/images/e2e.qcow2 | cut -d" " -f1' | tr -d '\r')
+          echo "e2e image sha256=$SHA"
+          $SSH_D "CONSOLE=http://10.0.2.2:13363 NAME=e2e.qcow2 SHA=$SHA MAC=AA:BB:CC:DD:EE:01 sh -s" < build/vmtest/e2e-push.sh
+          kill "$(cat desktop-e2e.pid)" "$(cat server-e2e.pid)" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -234,5 +265,7 @@ jobs:
             server-bios-serial.log
             server-multi-serial.log
             desktop-installed-serial.log
+            server-e2e-serial.log
+            desktop-e2e-serial.log
             vnc-frame.ppm
           if-no-files-found: ignore

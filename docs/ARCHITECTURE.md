@@ -23,7 +23,7 @@
 ┌──────────────────────────────────┴──────────── 云桌面系统（Alpine Linux） ────┐
 │ OpenRC: otci-bootmode → otci-guesttool                                        │
 │  ├ otci-guesttool  :12377 信令 WS、:39601 本地 API、:39602 Ability            │
-│  ├ QEMU / Xorg / openbox / x11vnc / 文件系统工具                              │
+│  ├ Xorg / openbox / 文件系统工具（x11vnc 仅 OTCI_DESKTOP_DEBUG_VNC=1 构建）     │
 │  └ 数据目录：/mnt/disk、/mnt/disk/config、/cow、/var/lib/otci-guesttool       │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -38,7 +38,7 @@
 - Web UI：内嵌静态前端（`internal/console/web/index.html`）——密码登录界面、首次初始化向导（写入用户偏好 `setupDone`）、侧栏管理界面（概览、终端管理、分组管理、镜像管理、计划策略、网络服务、用户与角色、审计日志、系统设置），页面数据全部来自真实 API；`/console` 直达管理界面。
 - 内置安装页面：Live 启动（无 `/etc/otci/installed`）时 `GET /` 返回 `internal/console/web/install.html`，通过 `GET /install/api/disks`（读 `/sys/block`）、`POST /install/api/start`（`otci-install --yes <disk>`，异步捕获输出）、`GET /install/api/status`、`POST /install/api/reboot` 完成选盘→确认→进度→重启；这组 `/install/api/*` 特殊路径不在 193 条业务路由表内，未安装时无需登录，已安装返回 409。
 - 系统集成：PXE/DHCP/FRP/云端 SSE 等以状态与配置文件方式编排（`<dataDir>/pxe/runtime-context.json`、`<dataDir>/dhcp-config.json`），Websockify 为真实 WebSocket→TCP 代理；镜像编辑分享写入 `image_edit_shares` 表；日志导出生成本地 ZIP。
-- 镜像下发：`hDistributeStart` 在源文件存在且给出设备时，通过设备信令池向终端发 `method.image.downloadImage`（`/download?path=images/<name>` + SHA-256），任务记录逐设备 `delivered`/`transferId`；给出 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时保留本地目录复制。设计依据 [ADR-0002](adr/0002-server-to-terminal-image-delivery.md)。
+- 镜像下发：`hDistributeStart` 在源文件存在且给出设备时，通过设备信令池向终端发 `method.image.downloadImage`（`/download?path=images/<name>` + SHA-256），任务记录逐设备 `delivered`/`transferId`；给出 `targetDir`/`OTCI_DISTRIBUTE_DIR` 时保留本地目录复制。终端按 4 MiB 分片、4 并发拉取（`urls` 多源、分片复用即断点续传，无 `Range` 回退单流）。设计依据 [ADR-0002](adr/0002-server-to-terminal-image-delivery.md)。
 
 ## 3. 镜像服务 `otci-imgservice`
 

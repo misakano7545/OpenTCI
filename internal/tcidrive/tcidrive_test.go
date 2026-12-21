@@ -153,3 +153,81 @@ func TestPickBootFiles(t *testing.T) {
 		t.Fatalf("empty root should yield nothing, got %q %q", k, i)
 	}
 }
+
+func TestMultiLevelDiffChain(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "img.qcow2")
+	if err := os.WriteFile(base, []byte("qcow2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sysBlock := filepath.Join(dir, "sysblock")
+	if err := os.MkdirAll(filepath.Join(sysBlock, "nbd0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sysBlock, "nbd0", "size"), []byte("4096\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	cfg := DefaultConfig()
+	cfg.SysBlockDir = sysBlock
+	cfg.Run = func(name string, args ...string) error {
+		calls = append(calls, append([]string{name}, args...))
+		if name == "qemu-img" && len(args) > 0 && args[0] == "create" {
+			return os.WriteFile(args[len(args)-1], []byte("qcow2"), 0o644)
+		}
+		return nil
+	}
+	l1, err := cfg.Prepare(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l2, err := cfg.Prepare(l1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l2 != filepath.Join(dir, "img.diff.diff.qcow2") {
+		t.Fatalf("level2 path = %q", l2)
+	}
+	last := calls[len(calls)-1]
+	if !strings.Contains(strings.Join(last, " "), "-b "+l1+" -F qcow2 "+l2) {
+		t.Fatalf("level2 qemu-img args = %v", last)
+	}
+	// Attaching the top layer uses it directly (no new overlay) over its chain.
+	calls = nil
+	dev, err := cfg.Attach(l2)
+	if err != nil {
+		t.Fatalf("Attach(l2): %v", err)
+	}
+	if dev != "/dev/mapper/swsd_nvme" {
+		t.Fatalf("device = %q", dev)
+	}
+	for _, c := range calls {
+		if c[0] == "qemu-img" {
+			t.Fatalf("attaching an overlay must not create another layer: %v", calls)
+		}
+	}
+	if strings.Join(calls[1], " ") != "qemu-nbd --format=qcow2 --connect=/dev/nbd0 "+l2 {
+		t.Fatalf("qemu-nbd args = %v", calls[1])
+	}
+	// Restore pops the top layer only; the lower overlay still exists.
+	if removed, err := cfg.Restore(l2); err != nil || !removed {
+		t.Fatalf("Restore(l2) = %v %v", removed, err)
+	}
+	if _, err := os.Stat(l2); !os.IsNotExist(err) {
+		t.Fatal("top layer still present")
+	}
+	if _, err := os.Stat(l1); err != nil {
+		t.Fatalf("lower layer was removed: %v", err)
+	}
+	// The remaining chain boots from l1.
+	calls = nil
+	if _, err := cfg.Attach(l1); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(calls[1], " ") != "qemu-nbd --format=qcow2 --connect=/dev/nbd0 "+l1 {
+		t.Fatalf("qemu-nbd args after pop = %v", calls[1])
+	}
+	if TopLayer(base) != l1 || TopLayer(l2) != l2 {
+		t.Fatalf("TopLayer(base)=%q TopLayer(l2)=%q", TopLayer(base), TopLayer(l2))
+	}
+}

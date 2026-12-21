@@ -9,4 +9,4 @@
 - `targetDir`/`OTCI_DISTRIBUTE_DIR` 同时给出时保留旧的“复制到本地目录”行为（单机/共享盘场景）。
 
 ## 限制
-`shortcut: 终端侧未做断点续传与多源并行下发，单连接 HTTP 下载；大文件/弱网场景再升级`。
+- 终端传输（`internal/guesttool/download.go`）：`method.image.downloadImage` 接受 `url` 与可选 `urls`/`sources` 多源；>4 MiB 时按 4 MiB 分片、4 worker 并行（每片可换源重试，已完成分片留在 `.<name>.part.<idx>` 以便断点续传）；服务端不支持 `Range` 时回退单流；单流也按 `Range` 从已有 `.part` 续传。`sha256` 对整文件校验，符合 ADR 的完整性要求。

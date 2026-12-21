@@ -52,9 +52,24 @@ func (c Config) run(name string, args ...string) error {
 	return nil
 }
 
-// DiffPath returns the overlay file backing the base image.
+// DiffPath returns the next overlay layer for an image (a base image or a
+// lower overlay), so diffing a diff builds a multi-level chain:
+// base.qcow2 -> base.diff.qcow2 -> base.diff.diff.qcow2.
 func DiffPath(base string) string {
 	return strings.TrimSuffix(base, ".qcow2") + ".diff.qcow2"
+}
+
+// IsDiff reports whether path is an overlay layer rather than a base image.
+func IsDiff(path string) bool { return strings.HasSuffix(path, ".diff.qcow2") }
+
+// TopLayer returns the file Attach exposes for path: an overlay path is used
+// as-is (its backing chain pulls in the lower layers); a base image gets its
+// first overlay created or reused.
+func TopLayer(path string) string {
+	if IsDiff(path) {
+		return path
+	}
+	return DiffPath(path)
 }
 
 // Device returns the mapped block device path.
@@ -86,11 +101,21 @@ func (c Config) CreateBase(path string, sizeBytes int64) error {
 	return c.run(c.QemuImgBin, "create", "-f", "qcow2", path, strconv.FormatInt(sizeBytes, 10))
 }
 
-// Attach exposes base (+ overlay) as the device-mapper device.
+// Attach exposes base (+ overlay) as the device-mapper device. Passing an
+// overlay path attaches that layer directly, which is how multi-level chains
+// (ADR-0005) are booted: the top layer's backing file names the next one.
 func (c Config) Attach(base string) (string, error) {
-	diff, err := c.Prepare(base)
-	if err != nil {
-		return "", err
+	var diff string
+	if IsDiff(base) {
+		if _, err := os.Stat(base); err != nil {
+			return "", fmt.Errorf("差分层不存在: %s", base)
+		}
+		diff = base
+	} else {
+		var err error
+		if diff, err = c.Prepare(base); err != nil {
+			return "", err
+		}
 	}
 	_ = c.run(c.ModprobeBin, "nbd", "max_part=8")
 	if err := c.run(c.NbdBin, "--format=qcow2", "--connect="+c.NBDDevice, diff); err != nil {
@@ -125,9 +150,14 @@ func (c Config) Detach() error {
 	return c.run(c.NbdBin, "--disconnect", c.NBDDevice)
 }
 
-// Restore drops the differential overlay, returning the disk to the base image.
+// Restore drops one overlay layer. Given a base image it removes its first
+// overlay; given a top overlay path it removes that layer, so calling restore
+// repeatedly walks a multi-level chain back to the base image.
 func (c Config) Restore(base string) (bool, error) {
 	diff := DiffPath(base)
+	if IsDiff(base) {
+		diff = base
+	}
 	if _, err := os.Stat(diff); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil

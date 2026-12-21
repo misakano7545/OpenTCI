@@ -57,14 +57,19 @@
 - 控制台写接口：`/api/device/net-refresh`、`/api/device/clear-tci-recyclebin` 与顶层 `mac` 形态的 `/api/devices/command` 已改为经终端 `:12377/signal` 持久连接真实下发（单测 `TestConsoleDeviceShortcutDispatch`）。
 - `diskvar` 512B 块除固定控制变量外新增 `0x100` 扩展表，可回退保存任意固件拒绝的新变量名（单测 + VM `OtciProbe` 校验）。
 - **服务器 → 终端镜像下发（端到端）**：控制台 `hDistributeStart` 向终端信令下发 `method.image.downloadImage {url,name,sha256,size}`，GuestTool 异步 HTTP 下载、SHA-256 校验（不符即删并置 failed）、落盘 `/mnt/disk/<name>`、写 `current-image.json` + `BootGuestOS=1`，`boot-prepare.sh` 下次启动优先使用该镜像；`method.image.downloadStatus` 查询；`method.image.rollback` 回到上一版（`previous-image.json`）。单测 `TestConsoleImagePushToTerminal`、`TestImageDownloadHTTP`、`TestImageSwitchAndRollback`；`method.imageImport.import` 改为真实本地拷贝并按字节推送进度（不再有 0/50/100 模拟）。
-- **终端无虚拟化层**：桌面镜像包列表移除 `qemu-system-x86_64`/`ovmf`，构建脚本断言镜像内不得存在 `qemu-system-x86_64`；引导只走 `otci-tci`（kexec）或 `OTCIBOOT.EFI`。`x11vnc` 仅本地调试/CI 抓帧（ADR-0004）。
+- **终端无虚拟化层**：桌面镜像包列表移除 `qemu-system-x86_64`/`ovmf`，构建脚本断言镜像内不得存在 `qemu-system-x86_64`；引导只走 `otci-tci`（kexec）或 `OTCIBOOT.EFI`。`x11vnc` 只在 `OTCI_DESKTOP_DEBUG_VNC=1`（Test VM 抓帧）时安装，默认镜像不含（ADR-0004）。
+- **多级差分链**：`otci-tci diff` 对差分文件再建一层（`*.diff.diff.qcow2`），`attach`/`boot` 传顶层 `.diff.qcow2` 直接挂载该层；`restore` 逐层弹出。单测 `TestMultiLevelDiffChain`；VM 校验 `TCI-CHAIN-OK`（`build/vmtest/server-checks.sh`）。
+- **下载续传与多源并行**：GuestTool >4 MiB 镜像按 4 MiB 分片、4 并发从 `url`+`urls` 多源拉取，分片落盘复用实现断点续传，无 `Range` 时回退单流；单测 `TestImageDownloadMultiSourceParallelAndResume`、`TestImageDownloadSingleStreamResume`、`TestImageDownloadFallsBackWithoutRange`。
+- **跨 VM 端到端下发**：Test VM 启动服务器 VM（控制台）+ 桌面 VM（GuestTool linked），服务器 VM 生成 48 MiB 镜像，桌面 VM 触发下发并校验落盘 SHA-256、`current-image.json` 与 `BootGuestOS=1`（`Cross-VM image delivery` 步骤，`CROSS-VM-PUSH-OK`）。
+- **线级协议向量**：`TestSuperConnectVectorFromOpenSSL` 用 openssl 独立实现的 AES-256-ECB/PKCS#7/base64 密文核对 `super_connect` 加解密；`TestREMethodConformance` 用 RE 证据 `method_schema.json` 的 116 个 method 名与已观测字段逐个回放本地 dispatcher。
+- **真机验收脚本**：`build/vmtest/hw-acceptance.sh` 在目标物理机上检查固件/efivarfs/kexec/nbd/无 hypervisor/网卡/多级差分链并输出 `HW-ACCEPTANCE-OK`。
 - **离线可用检查**：`Test VM` 的 `desktop-checks.sh` 在 standalone + 不可达控制台地址下启动 GuestTool 并验证本地 API（`OFFLINE-LOCAL-OK`）。
 - **内容与方法**：`docs/adr/0001`–`0006` 记录终端引导边界、下发协议、双模式语义、管理面/计算面分离、版本回滚、安全基线。
 
 仍受限、无法在本机/CI 覆盖的部分：
 
-- **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖，真实主板/网卡/显卡驱动兼容性需在目标机器验证。
-- **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现，未与原厂专有二进制做逐包比对（原厂二进制不可分发）。
+- **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖；真实主板/网卡/显卡驱动兼容性需在目标机器运行 `build/vmtest/hw-acceptance.sh` 收集证据（本仓库环境无真机）。
+- **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现；已用 openssl 独立向量核对 `super_connect` 加解密、用 RE 录得的 116 个 method 名/字段回放 dispatcher，但**未**把原厂专有二进制与本实现放到同一网络逐包对比（原厂二进制不可分发且环境无真机）。
 - **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时写入 diskvar 扩展表；真实固件需允许写入或预置变量，diskvar 仅作后备（单变量名/值不含 `=`、NUL、换行；单块约 240 字节扩展空间）。
 - **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 11–13 轮全量反编译，266,353 个函数 99.97% 已解）确认：15 个 `method.*` 逐字段与 `swos-ability` 注册/OTA 字段无静态字面量；本轮复核未发现影响 OpenTCI 协议的新增可判定项（`12376` 侧 `no_handle` 列表与 GuestAgent 侧方法归属见 `DYNAMIC_NOTES.md` §10）。
 - **磁盘分区扩容 / 真机数据盘布局**：差分还原为删除顶层差分文件，不做分区扩容或镜像写回。

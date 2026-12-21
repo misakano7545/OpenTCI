@@ -892,7 +892,8 @@ func (s *Server) hDistributeStart(w http.ResponseWriter, r *http.Request, c *Ctx
 		if st, err := os.Stat(src); err == nil && !st.IsDir() {
 			t := s.newBlankTask("distribute", map[string]any{"plan": plan, "source": src, "devices": c.JSON["devices"]})
 			t.Status = "running"
-			go s.pushImageToDevices(t.ID, r, src, c.JSON["devices"])
+			base := common.FirstNonEmpty(os.Getenv("OTCI_CONSOLE_PUBLIC_URL"), "http://"+r.Host)
+			go s.pushImageToDevices(t.ID, base, src, c.JSON["devices"])
 			common.OK(w, map[string]any{"taskId": t.ID, "task": t})
 			return
 		}
@@ -932,14 +933,13 @@ func sha256File(path string) (string, int64) {
 
 // pushImageToDevices sends method.image.downloadImage to each target over its
 // persistent signal link and records per-device acceptance in the task.
-func (s *Server) pushImageToDevices(taskID string, r *http.Request, src string, devices any) {
+func (s *Server) pushImageToDevices(taskID, base, src string, devices any) {
 	digest, size := sha256File(src)
 	rel, err := filepath.Rel(s.cfg.DataDir, src)
 	if err != nil {
 		s.updateTask(taskID, func(t *Task) { t.Status = "failed"; t.Error = "镜像不在数据目录内" })
 		return
 	}
-	base := common.FirstNonEmpty(os.Getenv("OTCI_CONSOLE_PUBLIC_URL"), "http://"+r.Host)
 	url := base + "/download?path=" + url.QueryEscape(filepath.ToSlash(rel))
 	params := map[string]any{"url": url, "name": filepath.Base(src), "sha256": digest, "size": size}
 	all, _ := s.queryDevices("")

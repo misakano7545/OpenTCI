@@ -17,7 +17,8 @@
 |---|---|
 | TCI 镜像管理（服务器系统） | 服务器镜像内置 `qemu-img`/`qemu-nbd`/`qemu-system-x86_64`/`dmsetup` 与 `otci-tci`，镜像目录 `/data/tci`：`otci-tci create <base.qcow2> <sizeGB>` 建基础镜像，`otci-tci diff <base.qcow2>` 建 `qemu-img create -f qcow2 -b base -F qcow2 <base>.diff.qcow2` 差分，`otci-tci restore <base.qcow2>` 还原 |
 | 虚拟硬盘驱动（QCOW2，终端） | 桌面镜像内置 `qemu-nbd` + `dmsetup` + `otci-tci`：`qemu-nbd --connect=/dev/nbd0 <diff>` 暴露基础镜像+差分；`dmsetup create swsd_nvme --table "0 <扇区> linear /dev/nbd0 0"` 得到 `/dev/mapper/swsd_nvme` |
-| 差分还原 | `otci-tci restore <base.qcow2>` 删除 `.diff.qcow2`；GuestTool `method.device.restore` 与桌面 `boot-prepare.sh` 也会清理差分并清除 pending reset 标记 |
+| 多级差分链 | `otci-tci diff <base>` 建第一层（`<base>.diff.qcow2`），`otci-tci diff <layer>.diff.qcow2` 再叠一层（`*.diff.diff.qcow2`）；`attach`/`boot` 传顶层 `.diff.qcow2` 即挂该层（backing 链带底层）；`restore <顶层>` 逐层弹出 |
+| 差分还原 | `otci-tci restore <base.qcow2>` 删除第一层差分；`restore <top.diff.qcow2>` 删除该层；GuestTool `method.device.restore` 与桌面 `boot-prepare.sh` 也会清理差分并清除 pending reset 标记 |
 | 透明计算引导（不重启） | `otci-tci boot [--kernel <vmlinuz>] [--initrd <initrd>] <base.qcow2>`：先挂载虚拟盘；未指定内核时自动挂载镜像查找 `/boot/vmlinuz*` 与 `/boot/initramfs*`；`kexec -l ... --append="root=/dev/mapper/swsd_nvme ..."` + `kexec -e` 直接切入 Guest 内核。Alpine 内核默认禁用 kexec，桌面 ISO 内核参数带 `kexec_load_disabled=0`（及 `lockdown=none`） |
 | UEFI 引导方式 | `build/uefi/otciboot.c` 编译为 `OTCIBOOT.EFI` 并随桌面镜像发布（`\EFI\OTCI\OTCIBOOT.efi` + `boot.cfg`，GRUB 菜单含 `TCI UEFI QCOW2` 项）。固件启动该 EFI 应用后，自带 QCOW2 读取器（含 backing 差分链）与 FAT16/32 读取器直接从 Guest 镜像读取 `\EFI\BOOT\BOOTX64.EFI` 并 `LoadImage/StartImage`，无需固件块驱动。`build/uefi/selftest.sh` 在 OVMF 中实测通过 |
 | 服务器 → 终端镜像下发 | 控制台 `POST /api/image/task/distribute/start` 经终端信令下发 `method.image.downloadImage {url,name,sha256,size}`；终端 HTTP 下载整份 QCOW2、校验 SHA-256、落盘 `/mnt/disk/<name>`，写 `current-image.json` + `BootGuestOS=1`，下次启动 `boot-prepare.sh` 优先引导该镜像；`method.image.rollback` 回到上一版（ADR-0002/0005） |

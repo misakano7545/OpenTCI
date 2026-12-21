@@ -60,7 +60,7 @@ func main() {
 			out(map[string]any{"success": false, "error": err.Error()})
 			os.Exit(1)
 		}
-		out(map[string]any{"success": true, "device": dev, "diff": tcidrive.DiffPath(os.Args[2])})
+		out(map[string]any{"success": true, "device": dev, "diff": tcidrive.TopLayer(os.Args[2])})
 	case "detach":
 		if err := cfg.Detach(); err != nil {
 			out(map[string]any{"success": false, "error": err.Error()})
@@ -78,7 +78,7 @@ func main() {
 			out(map[string]any{"success": false, "error": err.Error()})
 			os.Exit(1)
 		}
-		out(map[string]any{"success": true, "removed": removed, "diff": tcidrive.DiffPath(os.Args[2])})
+		out(map[string]any{"success": true, "removed": removed, "diff": tcidrive.TopLayer(os.Args[2])})
 	case "boot":
 		fs := flag.NewFlagSet("boot", flag.ExitOnError)
 		kernel := fs.String("kernel", "", "guest kernel path")
@@ -99,7 +99,7 @@ func main() {
 		_, devErr := os.Stat(cfg.Device())
 		res := map[string]any{"device": cfg.Device(), "attached": devErr == nil}
 		if len(os.Args) > 2 {
-			diff := tcidrive.DiffPath(os.Args[2])
+			diff := tcidrive.TopLayer(os.Args[2])
 			_, derr := os.Stat(diff)
 			res["diff"] = diff
 			res["diffPresent"] = derr == nil

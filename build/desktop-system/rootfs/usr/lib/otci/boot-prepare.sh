@@ -48,22 +48,24 @@ fi
 # A failure is reported and keeps the host OS available instead of silently booting nothing.
 modprobe nbd max_part=8 2>/dev/null || true
 if [ -x /usr/local/bin/otci-tci ]; then
-    # Dual OS slots: prefer the active slot image, else any image on the disk.
+    # Image choice: current-image.json (download/import/select) > active OS slot > first *.qcow2.
     slot_img=""
-    aslot="$(/usr/local/bin/otci-guesttool slot 2>/dev/null | sed -n 's/.*"active": "\([a-z0-9]*\)".*/\1/p' | head -1)"
-    if [ -n "${aslot:-}" ] && [ -f "/mnt/disk/$aslot.qcow2" ]; then
-        slot_img="/mnt/disk/$aslot.qcow2"
-    # A downloaded/imported/selected image (current-image.json) wins over glob order.
     cimg="$(sed -n 's/.*"imageAliasName": "\([^"]*\)".*/\1/p' /var/lib/otci-guesttool/state/current-image.json 2>/dev/null | head -1)"
     if [ -n "${cimg:-}" ] && [ -f "/mnt/disk/$cimg" ]; then
         slot_img="/mnt/disk/$cimg"
     fi
+    if [ -z "$slot_img" ]; then
+        aslot="$(/usr/local/bin/otci-guesttool slot 2>/dev/null | sed -n 's/.*"active": "\([a-z0-9]*\)".*/\1/p' | head -1)"
+        if [ -n "${aslot:-}" ] && [ -f "/mnt/disk/$aslot.qcow2" ]; then
+            slot_img="/mnt/disk/$aslot.qcow2"
+        fi
     fi
     for img in ${slot_img:-/mnt/disk/*.qcow2}; do
-        case "$img" in
-            *.diff.qcow2) continue ;;
-        esac
         [ -f "$img" ] || continue
+        # In the glob fallback skip overlays; a named top layer may be a .diff.qcow2.
+        if [ -z "$slot_img" ]; then
+            case "$img" in *.diff.qcow2) continue ;; esac
+        fi
         if /usr/local/bin/otci-tci attach "$img" > /run/otci/tci-disk.json 2>&1; then
             if [ "${mode:-normal}" = "guestos" ] || [ "$dmode" = "standalone" ]; then
                 /usr/local/bin/otci-tci boot "$img" >> /run/otci/tci-disk.json 2>&1 \

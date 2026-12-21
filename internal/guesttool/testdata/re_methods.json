@@ -1,0 +1,197 @@
+{
+ "source": "SeewoTCI RE evidence/guesttool/method_schema.json (method names + observed wire field names only)",
+ "methods": {
+  "method.bindInfo.get": [],
+  "method.command.istci": [],
+  "method.common.onWebReady": [],
+  "method.common.toast.push": [],
+  "method.common.uninstallguesttool": [],
+  "method.deploy.showHandupWindow": [],
+  "method.device.clear.tci.recyclebin": [],
+  "method.device.handup": [],
+  "method.device.hardware.info": [],
+  "method.device.openUrl": [],
+  "method.device.policy.config": [
+   "policys"
+  ],
+  "method.device.policy.get": [],
+  "method.device.property.get": [],
+  "method.device.reboot": [],
+  "method.device.rename": [
+   "oldDeviceName"
+  ],
+  "method.device.restore": [
+   "deleteDataDisk",
+   "exec"
+  ],
+  "method.device.restore.defaultSetting": [],
+  "method.device.revertMetaOS": [],
+  "method.device.save.admin.pwd": [
+   "oldAdminPassword"
+  ],
+  "method.device.save.device.code": [
+   "oldDeviceCode"
+  ],
+  "method.device.set.hide.drive": [],
+  "method.device.set.restore.mode": [
+   "accountRestoreMode",
+   "dataRestoreMode",
+   "guestRestoreMode",
+   "oldAccountRestoreMode",
+   "oldDataRestoreMode",
+   "oldGuestRestoreMode",
+   "oldRestoreDriveLetter",
+   "oldRestorePeriod",
+   "restorePeriod"
+  ],
+  "method.device.set.screen.resolution": [
+   "bitsPerPixel",
+   "frequency",
+   "height",
+   "width"
+  ],
+  "method.device.set.screen.sign": [
+   "oldScreenSign",
+   "screenSign"
+  ],
+  "method.device.shutdown": [],
+  "method.device.status.monitor": [],
+  "method.device.switch.image.auth": [
+   "oldSwitchAuth"
+  ],
+  "method.device.synctime": [
+   "force",
+   "timestamp"
+  ],
+  "method.deviceCode.clear": [],
+  "method.deviceCode.edit": [],
+  "method.deviceCode.finish": [],
+  "method.deviceCode.prepare": [],
+  "method.deviceCode.save": [],
+  "method.deviceCode.start": [],
+  "method.feature.lockDevice": [],
+  "method.filetransfer.pushFile.break": [
+   "transferId"
+  ],
+  "method.filetransfer.pushFile.feedback": [],
+  "method.filetransfer.pushFile.install": [],
+  "method.hintWindow.modifyImageSuccess.push": [],
+  "method.hintWindow.modifyStepHint.push": [],
+  "method.hintWindow.unexpectedShutdownWhileMergeImage.push": [],
+  "method.hintWindow.unexpectedShutdownWhileModifyImage.push": [],
+  "method.image.RestoreImageWhiteList": [
+   "images",
+   "isMergeImage"
+  ],
+  "method.image.defrag": [],
+  "method.image.delete.image.diff": [],
+  "method.image.downloadImage": [],
+  "method.image.get.imageList": [],
+  "method.image.ignore": [],
+  "method.image.interruptTransfer": [
+   "transferId"
+  ],
+  "method.image.list": [],
+  "method.image.merge.current.image": [],
+  "method.image.reportTaskProgress": [],
+  "method.image.reset.aliasName": [],
+  "method.image.runImage.info": [],
+  "method.image.serverControlPanel.downloadImage": [
+   "afterOper",
+   "deliveryMode",
+   "isSilent",
+   "overwrite",
+   "probeManagerIp",
+   "probeManagerPort",
+   "senderDsPort",
+   "serverIp"
+  ],
+  "method.image.serverControlPanel.uploadImage": [
+   "imageInfos",
+   "isSilent"
+  ],
+  "method.image.set.defaultImage": [
+   "markId",
+   "oldMarkId",
+   "oldVersionId",
+   "versionId"
+  ],
+  "method.image.switch": [],
+  "method.image.switchImage": [
+   "markId",
+   "versionId"
+  ],
+  "method.image.synchronousTransfer.cancel": [],
+  "method.image.synchronousTransfer.celinkPause": [],
+  "method.image.synchronousTransfer.celinkPauseConfirm": [],
+  "method.image.synchronousTransfer.confirmReceive": [],
+  "method.image.synchronousTransfer.progress": [],
+  "method.image.synchronousTransfer.receive": [],
+  "method.image.synchronousTransfer.seed.strategy": [],
+  "method.image.synchronousTransfer.seed.strategyConfirm": [],
+  "method.image.synchronousTransfer.sendProgress": [],
+  "method.imageExport.export": [],
+  "method.imageExport.listUDisk": [],
+  "method.imageImport.cancel": [],
+  "method.imageImport.progress": [],
+  "method.log.collectLog.result": [],
+  "method.log.colletool": [],
+  "method.network.config.get": [],
+  "method.property.config.batch.get": [
+   "type"
+  ],
+  "method.property.config.batch.set": [
+   "property",
+   "type"
+  ],
+  "method.property.config.clear": [],
+  "method.property.config.get": [],
+  "method.property.config.refresh": [],
+  "method.property.config.set": [],
+  "method.property.get": [
+   "data"
+  ],
+  "method.property.set": [
+   "data"
+  ],
+  "method.screenWatermark.getInfos": [],
+  "method.screenWatermark.infoUpdate.push": [],
+  "method.screenWatermark.setSwitch": [],
+  "method.service.post.connectConfig": [
+   "port"
+  ],
+  "method.service.serviceAddr.get": [],
+  "method.service.serviceAddr.set": [
+   "mac"
+  ],
+  "method.setting.sysInfo": [],
+  "method.shareDataDisk.get": [],
+  "method.shareDatafsType": [],
+  "method.software_activity.v2.activity.get": [],
+  "method.software_activity.v3.activity.fetch.boot_software": [],
+  "method.software_activity.v3.boot.fetch": [],
+  "method.software_activity.v3.icon.get_by_software": [],
+  "method.software_activity.v3.software.info.query": [],
+  "method.sys.disk": [],
+  "method.system.authType.get": [],
+  "method.system.mergeImage": [],
+  "method.system.notice.switchOs": [],
+  "method.system.passwdAuth": [],
+  "method.system.postRebootMetaOS": [],
+  "method.system.reboot": [],
+  "method.system.rebootToModifyImage": [],
+  "method.system.shutdown": [],
+  "method.system.switchOS": [],
+  "method.task.policy.execute.tip": [],
+  "method.transfer.progress": [],
+  "method.transfer.progress.cancel": [],
+  "method.unitserver.addr.get": [],
+  "method.upper.sync.service": [],
+  "method.usb.default.control": [],
+  "method.usb.disableUSB": [
+   "disableUSB"
+  ],
+  "method.usb.get.default.control": [],
+  "method.usb.status.info": []
+ }
+}

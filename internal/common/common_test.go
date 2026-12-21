@@ -54,3 +54,19 @@ func TestSuperConnectKeyAndPayload(t *testing.T) {
 		t.Fatal("expected error for wrong key")
 	}
 }
+
+// TestSuperConnectVectorFromOpenSSL checks the super_connect AES-256-ECB +
+// PKCS#7 + base64 envelope against a ciphertext produced by an independent
+// implementation (openssl enc -aes-256-ecb -K hex(SuperConnectKey)).
+func TestSuperConnectVectorFromOpenSSL(t *testing.T) {
+	plain := `{"messageId":"abc","method":"method.baseInfo","param":{},"timestamp":1700000000,"sign":""}`
+	want := "+uvx0u7SyC3W/WMprXLHriKBzqsVNFOSeRseNCEvxQ9o7ZfTFoC/THHwkGubDcz2ILgOaGi413OxiWEwJ/iHNmekLc6/kMjIJTntkv/SlehCpGHGjpJDKsXrIzSGux4r"
+	dec, err := DecryptPayload(SuperConnectKey, want)
+	if err != nil || dec != plain {
+		t.Fatalf("decrypt openssl vector: %q %v", dec, err)
+	}
+	enc, err := EncryptPayload(SuperConnectKey, plain)
+	if err != nil || enc != want {
+		t.Fatalf("encrypt mismatch: %q %v", enc, err)
+	}
+}

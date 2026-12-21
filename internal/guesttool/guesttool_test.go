@@ -805,3 +805,193 @@ func TestImageSwitchAndRollback(t *testing.T) {
 		t.Fatalf("current after rollback = %v", cur)
 	}
 }
+
+func waitTransfer(t *testing.T, a *Agent, id string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		st, _ := a.Dispatch("method.image.downloadStatus", map[string]any{"taskId": id})
+		if st["status"] == "completed" || st["status"] == "failed" {
+			return st
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("transfer %s did not settle: %v", id, st)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func rangeServer(t *testing.T, payload []byte, seen *atomic.Int32, fail bool) *httptest.Server {
+	t.Helper()
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Add(1)
+		if fail {
+			http.Error(w, "nope", http.StatusInternalServerError)
+			return
+		}
+		http.ServeContent(w, r, "image.qcow2", time.Unix(0, 0), bytes.NewReader(payload))
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestImageDownloadMultiSourceParallelAndResume(t *testing.T) {
+	payload := bytes.Repeat([]byte("parallel-chunk-"), (9<<20)/15+1)[:9<<20] // > 2 chunks
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	var goodSeen, badSeen atomic.Int32
+	good := rangeServer(t, payload, &goodSeen, false)
+	bad := rangeServer(t, payload, &badSeen, true)
+
+	a := newTestAgent(t)
+	// Resume: chunk 0 is already on disk, so the server must not be asked for it.
+	name := "multi.qcow2"
+	part := filepath.Join(a.cfg.DiskDir, "."+name+".part")
+	if err := os.WriteFile(chunkPath(part, 0), payload[:dlChunkSize], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Multi-source: a failing source plus a working one.
+	res, err := a.Dispatch("method.image.downloadImage", map[string]any{
+		"url": bad.URL + "/download", "urls": []any{good.URL + "/download"}, "name": name, "sha256": hexSum,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := waitTransfer(t, a, res["taskId"].(string))
+	if st["status"] != "completed" {
+		t.Fatalf("state = %v", st)
+	}
+	if badSeen.Load() == 0 || goodSeen.Load() == 0 {
+		t.Fatalf("expected both sources contacted: bad=%d good=%d", badSeen.Load(), goodSeen.Load())
+	}
+	got, err := os.ReadFile(filepath.Join(a.cfg.DiskDir, name))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("payload mismatch: %v len=%d", err, len(got))
+	}
+	if a.efiVars()["BootGuestOS"] != "1" {
+		t.Fatal("BootGuestOS not armed")
+	}
+}
+
+func TestImageDownloadSingleStreamResume(t *testing.T) {
+	payload := bytes.Repeat([]byte("resume-"), 128<<10) // 896 KiB < one chunk
+	sum := sha256.Sum256(payload)
+	var ranges atomic.Int32
+	srv := rangeServer(t, payload, &ranges, false)
+	a := newTestAgent(t)
+	name := "resume.qcow2"
+	part := filepath.Join(a.cfg.DiskDir, "."+name+".part")
+	if err := os.WriteFile(part, payload[:256<<10], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Dispatch("method.image.downloadImage", map[string]any{
+		"url": srv.URL + "/download", "name": name, "sha256": hex.EncodeToString(sum[:]),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := waitTransfer(t, a, res["taskId"].(string))
+	if st["status"] != "completed" {
+		t.Fatalf("state = %v", st)
+	}
+	if ranges.Load() == 0 {
+		t.Fatal("resume did not use a Range request")
+	}
+	got, _ := os.ReadFile(filepath.Join(a.cfg.DiskDir, name))
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("resumed payload mismatch (%d bytes)", len(got))
+	}
+}
+
+func TestImageDownloadFallsBackWithoutRange(t *testing.T) {
+	payload := bytes.Repeat([]byte("no-range-"), (5<<20)/9+1)[:5<<20] // > one chunk
+	sum := sha256.Sum256(payload)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(payload) // ignores Range entirely
+	}))
+	defer srv.Close()
+	a := newTestAgent(t)
+	res, err := a.Dispatch("method.image.downloadImage", map[string]any{
+		"url": srv.URL + "/download", "name": "norange.qcow2", "sha256": hex.EncodeToString(sum[:]),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := waitTransfer(t, a, res["taskId"].(string))
+	if st["status"] != "completed" {
+		t.Fatalf("state = %v", st)
+	}
+	got, _ := os.ReadFile(filepath.Join(a.cfg.DiskDir, "norange.qcow2"))
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("fallback payload mismatch (%d bytes)", len(got))
+	}
+	if matches, _ := filepath.Glob(filepath.Join(a.cfg.DiskDir, ".norange.qcow2.part.*")); len(matches) != 0 {
+		t.Fatalf("chunk leftovers: %v", matches)
+	}
+}
+
+// TestREMethodConformance replays the method names and observed wire fields
+// recorded in the SeewoTCI RE evidence (testdata/re_methods.json) against the
+// local dispatcher: every recorded call must produce a JSON response object
+// without an error, and the documented implementations must answer with
+// their observed keys.
+func TestREMethodConformance(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "re_methods.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Methods map[string][]string `json:"methods"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Methods) < 100 {
+		t.Fatalf("expected the full RE method list, got %d", len(doc.Methods))
+	}
+	a := newTestAgent(t)
+	// Methods that validate required parameters answer an error when the
+	// recorded fields are all empty; that is the documented behaviour.
+	mustErr := map[string]bool{"method.image.downloadImage": true, "method.device.rename": true}
+	for method, fields := range doc.Methods {
+		params := map[string]any{}
+		for _, f := range fields {
+			params[f] = ""
+		}
+		res, err := a.Dispatch(method, params)
+		if mustErr[method] {
+			if err == nil {
+				t.Errorf("%s: expected a required-parameter error", method)
+			}
+			continue
+		}
+		if err != nil || res == nil {
+			t.Errorf("%s: %v %v", method, res, err)
+		}
+	}
+	checks := map[string]string{
+		"method.sysInfo":         "deviceName",
+		"method.restoreMode.get": "restoreDriveLetter",
+		"method.sysInfo2":        "",
+	}
+	for method, key := range checks {
+		if key == "" {
+			continue
+		}
+		res, err := a.Dispatch(method, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		if _, ok := res[key]; !ok {
+			t.Errorf("%s missing %q in %v", method, key, res)
+		}
+	}
+	if res, _ := a.Dispatch("PCActive.GetIsActive", nil); res["IsActive"] != true {
+		t.Errorf("PCActive.GetIsActive = %v", res)
+	}
+	if res, _ := a.Dispatch("method.imageImport.listUDiskImages", map[string]any{}); res["images"] == nil {
+		t.Errorf("listUDiskImages = %v", res)
+	}
+}

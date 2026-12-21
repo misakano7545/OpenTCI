@@ -12,6 +12,16 @@ echo "== tci image management"
 otci-tci create /data/tci/vmtest.qcow2 1
 otci-tci diff /data/tci/vmtest.qcow2
 ls -l /data/tci/vmtest.qcow2 /data/tci/vmtest.diff.qcow2
+echo "== tci multi-level diff chain"
+otci-tci diff /data/tci/vmtest.diff.qcow2
+ls -l /data/tci/vmtest.diff.diff.qcow2
+qemu-img info /data/tci/vmtest.diff.diff.qcow2 | grep -q 'backing file: /data/tci/vmtest.diff.qcow2'
+otci-tci attach /data/tci/vmtest.diff.diff.qcow2 >/dev/null
+test -b /dev/mapper/swsd_nvme
+otci-tci detach >/dev/null
+otci-tci restore /data/tci/vmtest.diff.diff.qcow2 | grep -q '"removed":true'
+test ! -e /data/tci/vmtest.diff.diff.qcow2 && test -e /data/tci/vmtest.diff.qcow2
+echo TCI-CHAIN-OK
 echo "== k3s start"
 rc-service k3s start || true
 i=0
