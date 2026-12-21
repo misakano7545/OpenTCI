@@ -26,5 +26,5 @@ cat <<EOF
 
   桌面右键打开菜单：终端窗口 / 重启 / 关机
   GuestTool Web UI:  http://127.0.0.1:39601/
-  Alt+F2 可切换到文本控制台
+  Ctrl+Alt+F1 文本控制台 / Ctrl+Alt+F7 回桌面
 EOF
