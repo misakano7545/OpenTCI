@@ -135,3 +135,16 @@ func TestBrandOverride(t *testing.T) {
 		}
 	}
 }
+
+// defaultAbilityAddr follows the original Windows guest agent (12390); the
+// Linux desktop host keeps our own 39602.
+func TestDefaultAbilityAddr(t *testing.T) {
+	t.Setenv("OTCI_GT_ABILITY_ADDR", "")
+	want := "127.0.0.1:39602"
+	if runtime.GOOS == "windows" {
+		want = "0.0.0.0:12390"
+	}
+	if got := DefaultConfig().AbilityAddr; got != want {
+		t.Fatalf("AbilityAddr = %q, want %q", got, want)
+	}
+}

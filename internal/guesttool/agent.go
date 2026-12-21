@@ -61,7 +61,7 @@ func DefaultConfig() Config {
 		CowDir:             common.Env("OTCI_GT_COW_DIR", cowDir),
 		HTTPAddr:           common.Env("OTCI_GT_HTTP_ADDR", "127.0.0.1:39601"),
 		SignalAddr:         signalAddr,
-		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
+		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", defaultAbilityAddr()),
 		LocalWSAddr:        common.Env("OTCI_GT_LOCALWS_ADDR", "127.0.0.1:12376"),
 		FileAddr:           common.Env("OTCI_GT_FILE_ADDR", "0.0.0.0:12378"),
 		ConsoleURL:         ResolveConsoleURL(),
@@ -488,6 +488,15 @@ func (a *Agent) systemAction(name, command string) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"success": true, "executed": true}, nil
+}
+
+// defaultAbilityAddr matches the original Windows guest agent, whose
+// SeewoGuestAbility listens on 0.0.0.0:12390 (RE DYNAMIC_NOTES §14).
+func defaultAbilityAddr() string {
+	if runtime.GOOS == "windows" {
+		return "0.0.0.0:12390"
+	}
+	return "127.0.0.1:39602"
 }
 
 // defaultGuestDirs uses ProgramData on a Windows guest and the FHS paths on
