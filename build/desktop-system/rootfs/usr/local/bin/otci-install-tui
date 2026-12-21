@@ -1,0 +1,51 @@
+#!/bin/sh
+# OpenTCI desktop live media: console install wizard on tty1 (dialog).
+set -u
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+LOG=/tmp/otci-install-tui.log
+
+disks() {
+    for d in /sys/block/sd* /sys/block/nvme* /sys/block/vd*; do
+        [ -d "$d" ] || continue
+        name="$(basename "$d")"
+        sectors="$(cat "$d/size" 2>/dev/null || echo 0)"
+        echo "$name ${name}_$((sectors / 2097152))G"
+    done
+}
+
+install_disk() {
+    disk="$1"
+    dialog --title "确认" --yesno "将清空整盘 /dev/$disk 并安装 OpenTCI 云桌面系统。\n\n继续吗？" 10 62 || return 1
+    clear
+    echo "正在安装到 /dev/$disk ..."
+    otci-install --yes "/dev/$disk" >"$LOG" 2>&1 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        tail -n 1 "$LOG"
+        sleep 1
+    done
+    wait "$pid"
+    rc=$?
+    if [ "$rc" != 0 ]; then
+        dialog --title "安装失败" --msgbox "otci-install 退出码 $rc\n\n$(tail -n 12 "$LOG")" 20 72
+        return 1
+    fi
+    if dialog --title "安装完成" --yesno "已安装到 /dev/$disk。\n\n请移除安装介质（ISO）；现在重启吗？" 10 62; then
+        reboot
+    fi
+    return 0
+}
+
+while :; do
+    choice="$(disks)"
+    pick="$(dialog --stdout --title "OpenTCI 云桌面系统 安装" \
+        --menu "选择要安装到的磁盘（整盘将被清空）：" 0 0 0 $choice \
+        __shell "进入维护 Shell" __reboot "重启" __poweroff "关机")" || exit 0
+    case "$pick" in
+        __shell) clear; /bin/sh; clear ;;
+        __reboot) reboot ;;
+        __poweroff) poweroff ;;
+        "") : ;;
+        *) install_disk "$pick" ;;
+    esac
+done

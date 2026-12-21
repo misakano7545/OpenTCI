@@ -1,5 +1,7 @@
 #!/bin/sh
-# Start the lightweight X11 desktop session used by the OpenTCI desktop image.
-set -eu
-export DISPLAY="${DISPLAY:-:0}"
-exec startx /usr/bin/openbox-session
+# tty7 entry: start the terminal's local X11 desktop on the installed system.
+if [ ! -f /etc/otci/installed ]; then
+    exec sleep 86400
+fi
+export DISPLAY=:0
+exec startx /usr/local/bin/otci-xsession

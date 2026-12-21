@@ -23,6 +23,7 @@ rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-img device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
+    dialog tint2 feh xsetroot font-wqy-zenhei \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
 # x11vnc is a remote-display server; it is only for CI screen grabs and local
 # debugging, never part of the shipped TCI terminal (ADR-0004).
@@ -84,8 +85,12 @@ PRETTY_NAME="MisakaOS Desktop $VERSION"
 HOME_URL="https://github.com/misakano7545/OpenTCI"
 EOF
 log "OS: $(grep '^PRETTY_NAME=' "$rootfs/etc/os-release")"
-if [ -f "$rootfs/etc/inittab" ] && ! grep -q '^ttyS0' "$rootfs/etc/inittab"; then
-    printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
+printf 'MisakaOS Desktop %s (\\n) (\\l)\n\n' "$VERSION" > "$rootfs/etc/issue"
+if [ -f "$rootfs/etc/inittab" ]; then
+    # tty1: install wizard on live media (getty once installed); tty7: local X11 desktop.
+    sed -i 's|^tty1::respawn:/sbin/getty.*|tty1::respawn:/usr/local/bin/otci-tty1|' "$rootfs/etc/inittab"
+    grep -q '^tty7::' "$rootfs/etc/inittab" || printf 'tty7::respawn:/usr/local/bin/otci-desktop-session\n' >> "$rootfs/etc/inittab"
+    grep -q '^ttyS0::' "$rootfs/etc/inittab" || printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
 fi
 for svc in devfs dmesg hwdrivers mdev procfs sysfs; do
     if [ -f "$rootfs/etc/init.d/$svc" ]; then
@@ -145,7 +150,9 @@ if [ -f "$rootfs/EFI/OTCI/OTCIBOOT.efi" ]; then
 fi
 # bootenv=1 is the normal TCI kernel boot environment; the GRUB menu can pass
 # bootenv=2/3/7 for update / install / restore flows.
-cmdline="rdinit=/sbin/init bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 nomodeset quiet panic=10"
+# No nomodeset: UEFI has no VGA text console, so without a KMS driver (vmwgfx,
+# qxl, virtio-gpu, simpledrm) the terminal screen stays dark and X11 has no display.
+cmdline="rdinit=/sbin/init bootenv=1 lockdown=none kexec_load_disabled=0 console=tty0 console=ttyS0,115200 console=ttyAMA0,115200 quiet panic=10"
 # Two boot entries: linked runs under a console server (falls back to
 # standalone when no console URL is configured), standalone needs no server.
 standalone_entry="menuentry \"MisakaOS Desktop $VERSION (单机模式)\" {

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Print the terminal status summary shown in the local desktop's status window.
+API=http://127.0.0.1:39601
+dev="$(curl -s -m 2 "$API/api/v1/device" 2>/dev/null)"
+field() { printf '%s' "$dev" | grep -o "\"$1\":\"[^\"]*\"" | head -n 1 | cut -d'"' -f4; }
+mode="$(field mode)"
+case "$mode" in
+    linked) mode="联动 (linked)" ;;
+    standalone) mode="单机 (standalone)" ;;
+esac
+image=""
+if [ -f /var/lib/otci-guesttool/state/current-image.json ]; then
+    image="$(grep -o '"imageAliasName": *"[^"]*"' /var/lib/otci-guesttool/state/current-image.json | head -n 1 | cut -d'"' -f4)"
+fi
+[ -n "$image" ] || image="（未选择）"
+ver="$(field version)"
+cat <<EOF
+  OpenTCI 云桌面系统 ${ver}
+  ─────────────────────────────────────────────
+  设备名称    $(field name)
+  IP 地址     $(field ip)
+  运行模式    ${mode}
+  活动槽位    $(field activeSlot)
+  当前镜像    ${image}
+  系统版本    ${ver} (${field gtVersion})
+
+  桌面右键打开菜单：终端窗口 / 重启 / 关机
+  GuestTool Web UI:  http://127.0.0.1:39601/
+  Alt+F2 可切换到文本控制台
+EOF
+if [ -t 0 ]; then :; fi

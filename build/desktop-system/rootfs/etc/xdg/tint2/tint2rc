@@ -1,0 +1,45 @@
+# OpenTCI terminal panel (tint2)
+
+# Background definitions (IDs are assigned in order)
+rounded = 6
+border_width = 0
+background_color = #0b1729 92
+
+rounded = 4
+border_width = 0
+background_color = #1b2b45 85
+
+rounded = 4
+border_width = 0
+background_color = #2563eb 95
+
+# Panel
+panel_monitor = all
+panel_position = bottom center horizontal
+panel_size = 100% 30
+panel_margin = 0 0
+panel_padding = 6 4 6 4
+panel_background_id = 1
+wm_menu = 1
+separator_style = dots
+
+# Taskbar
+taskbar_mode = single_desktop
+taskbar_padding = 2 2 2
+taskbar_background_id = 0
+task_icon = 0
+task_text = 1
+task_maximum_size = 240 24
+task_padding = 4 2 4 2
+task_font = WenQuanYi Zen Hei 9
+task_font_color = #e2e8f0 100
+task_active_font_color = #ffffff 100
+task_background_id = 2
+task_active_background_id = 3
+
+# System tray and clock
+systray_padding = 0 0 0
+time1_format = %H:%M
+time1_font = WenQuanYi Zen Hei 9
+clock_font_color = #e2e8f0 100
+clock_background_id = 1

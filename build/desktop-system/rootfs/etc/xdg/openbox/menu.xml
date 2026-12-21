@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+<menu id="root-menu" label="OpenTCI">
+  <item label="终端窗口">
+    <action name="Execute">
+      <command>xterm -fa "WenQuanYi Zen Hei Mono" -fs 10</command>
+    </action>
+  </item>
+  <item label="终端状态">
+    <action name="Execute">
+      <command>xterm -fa "WenQuanYi Zen Hei Mono" -fs 10 -e /usr/local/bin/otci-terminal-info</command>
+    </action>
+  </item>
+  <separator />
+  <item label="重新启动">
+    <action name="Execute">
+      <command>reboot</command>
+    </action>
+  </item>
+  <item label="关机">
+    <action name="Execute">
+      <command>poweroff</command>
+    </action>
+  </item>
+</menu>
+</openbox_menu>
