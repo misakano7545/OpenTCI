@@ -53,6 +53,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Resolve image version
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          case "$ver" in
+            [0-9]*) ;;
+            *) ver=2.6.1 ;;
+          esac
+          echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
       - name: Build GuestTool
         env:
           GOOS: ${{ matrix.goos }}
@@ -64,7 +72,7 @@ jobs:
           mkdir -p "$out"
           bin="otci-guesttool"
           [ "$GOOS" = "windows" ] && bin="otci-guesttool.exe"
-          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/otci-guesttool
+          go build -trimpath -ldflags "-s -w -X github.com/misakano7545/OpenTCI/internal/common.BuildVersion=$OTCI_VERSION" -o "$out/$bin" ./cmd/otci-guesttool
           if [ "$GOOS" = "linux" ]; then
             cp build/guesttool/install.sh "$out/install.sh"
             cp build/guesttool/otci-guesttool.openrc "$out/otci-guesttool.openrc"
@@ -90,11 +98,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Resolve image version
+        shell: bash
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          case "$ver" in
+            [0-9]*) ;;
+            *) ver=2.6.1 ;;
+          esac
+          echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
       - name: Build Windows guest agent
         shell: pwsh
         run: |
           $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags "-s -w" -o otci-guesttool.exe ./cmd/otci-guesttool
+          go build -trimpath -ldflags "-s -w -X github.com/misakano7545/OpenTCI/internal/common.BuildVersion=$env:OTCI_VERSION" -o otci-guesttool.exe ./cmd/otci-guesttool
       - name: Run agent and verify local API, web UI, RPC and sync on Windows
         shell: pwsh
         run: |

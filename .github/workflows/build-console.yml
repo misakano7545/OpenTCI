@@ -53,6 +53,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Resolve image version
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          case "$ver" in
+            [0-9]*) ;;
+            *) ver=2.6.1 ;;
+          esac
+          echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
       - name: Build console
         env:
           GOOS: ${{ matrix.goos }}
@@ -64,7 +72,7 @@ jobs:
           mkdir -p "$out"
           bin="otci-console"
           [ "$GOOS" = "windows" ] && bin="otci-console.exe"
-          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/otci-console
+          go build -trimpath -ldflags "-s -w -X github.com/misakano7545/OpenTCI/internal/common.BuildVersion=$OTCI_VERSION" -o "$out/$bin" ./cmd/otci-console
           cp README.md "$out/README.md" 2>/dev/null || true
           if [ "$GOOS" = "windows" ]; then
             (cd "$out" && zip -r "../otci-console-${GOOS}-${GOARCH}.zip" .)

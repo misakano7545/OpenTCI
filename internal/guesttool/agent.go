@@ -69,7 +69,7 @@ func DefaultConfig() Config {
 		SignKey:            common.Env("OTCI_GT_SIGN_KEY", "opentci-console"),
 		AllowSystemActions: os.Getenv("OTCI_GT_ALLOW_SYSTEM_ACTIONS") == "1",
 		Hostname:           host,
-		Version:            common.Env("OTCI_GT_VERSION", common.Version),
+		Version:            common.Env("OTCI_GT_VERSION", common.BuildVersion),
 	}
 }
 

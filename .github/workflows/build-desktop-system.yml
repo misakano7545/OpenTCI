@@ -45,17 +45,6 @@ jobs:
           cache: true
       - name: Test Go packages
         run: go test ./internal/guesttool/... ./internal/tcidrive/... ./internal/common/... -count=1
-      - name: Build Linux amd64 desktop binaries
-        env:
-          CGO_ENABLED: '0'
-          GOOS: linux
-          GOARCH: amd64
-        run: |
-          set -euo pipefail
-          mkdir -p dist/linux-amd64
-          go build -trimpath -ldflags "-s -w" -o dist/linux-amd64/otci-guesttool ./cmd/otci-guesttool
-          go build -trimpath -ldflags "-s -w" -o dist/linux-amd64/otci-tci ./cmd/otci-tci
-          ls -l dist/linux-amd64
       - name: Resolve image version
         run: |
           ver="${GITHUB_REF_NAME#v}"
@@ -64,6 +53,17 @@ jobs:
             *) ver=2.6.1 ;;
           esac
           echo "OTCI_VERSION=$ver" >> "$GITHUB_ENV"
+      - name: Build Linux amd64 desktop binaries
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          mkdir -p dist/linux-amd64
+          go build -trimpath -ldflags "-s -w -X github.com/misakano7545/OpenTCI/internal/common.BuildVersion=$OTCI_VERSION" -o dist/linux-amd64/otci-guesttool ./cmd/otci-guesttool
+          go build -trimpath -ldflags "-s -w" -o dist/linux-amd64/otci-tci ./cmd/otci-tci
+          ls -l dist/linux-amd64
       - name: Install image build tools (host, no container)
         run: |
           sudo apt-get update

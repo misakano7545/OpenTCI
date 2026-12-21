@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/misakano7545/OpenTCI/internal/common"
 )
 
 func getBody(t *testing.T, url string) (int, string) {
@@ -52,7 +54,7 @@ func TestInstallGUI(t *testing.T) {
 	defer srv.Close()
 
 	_, body := getBody(t, srv.URL+"/install")
-	for _, want := range []string{"OpenTCI 云桌面系统 V1.0 安装", "/dev/sda", "100.0 GB", "TestDisk", "安装到此磁盘"} {
+	for _, want := range []string{"OpenTCI 云桌面系统 V" + common.BuildVersion + " 安装", "/dev/sda", "100.0 GB", "TestDisk", "安装到此磁盘"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("install page missing %q", want)
 		}
@@ -110,7 +112,7 @@ func TestInstallGUI(t *testing.T) {
 func TestBrandOverride(t *testing.T) {
 	a := newTestAgent(t)
 	b := a.brand()
-	if b.Product != "OpenTCI 云桌面" || b.Title != "OpenTCI 云桌面系统" || b.Edition != "V1.0" || b.Accent != "#2563eb" {
+	if b.Product != "OpenTCI 云桌面" || b.Title != "OpenTCI 云桌面系统" || b.Edition != "V"+common.BuildVersion || b.Accent != "#2563eb" {
 		t.Fatalf("default brand = %+v", b)
 	}
 	if !strings.Contains(b.Logo, `d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"`) {

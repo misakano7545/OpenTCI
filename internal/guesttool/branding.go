@@ -25,7 +25,7 @@ type uiBrand struct {
 const defaultBrandLogo = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>`
 
 func defaultBrand() uiBrand {
-	return uiBrand{Product: "OpenTCI 云桌面", Title: "OpenTCI 云桌面系统", Edition: "V1.0", Accent: "#2563eb", Logo: defaultBrandLogo}
+	return uiBrand{Product: "OpenTCI 云桌面", Title: "OpenTCI 云桌面系统", Edition: "V" + common.BuildVersion, Accent: "#2563eb", Logo: defaultBrandLogo}
 }
 
 func (a *Agent) brand() uiBrand {

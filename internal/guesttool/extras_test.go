@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/misakano7545/OpenTCI/internal/common"
 	"github.com/misakano7545/OpenTCI/internal/transfer"
 )
 
@@ -264,7 +265,7 @@ func TestShellHomeScreen(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		return r.StatusCode, string(b)
 	}
-	if code, body := get("/shell"); code != 200 || !strings.Contains(body, "OpenTCI 云桌面系统 V1.0") || !strings.Contains(body, "暂无镜像") || strings.Contains(body, "%%") {
+	if code, body := get("/shell"); code != 200 || !strings.Contains(body, "OpenTCI 云桌面系统 V"+common.BuildVersion) || !strings.Contains(body, "暂无镜像") || strings.Contains(body, "%%") {
 		t.Fatalf("empty shell: %d %.200s", code, body)
 	}
 	_ = os.WriteFile(filepath.Join(a.cfg.DiskDir, "demo-win10.qcow2"), make([]byte, 4096), 0o644)
