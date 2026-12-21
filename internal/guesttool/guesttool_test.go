@@ -126,9 +126,21 @@ func TestAgentDispatch(t *testing.T) {
 		t.Fatalf("reboot dry-run: %v %v", res, err)
 	}
 	// Integrate image download task id.
-	res, err = a.Dispatch("method.image.downloadImage", map[string]any{"url": "http://example.invalid/img"})
+	res, err = a.Dispatch("method.image.downloadImage", map[string]any{"url": "http://127.0.0.1:1/img"})
 	if err != nil || res["taskId"] == nil {
 		t.Fatalf("downloadImage: %v %v", res, err)
+	}
+	// Wait for the background transfer to settle so it cannot race TempDir cleanup.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st, _ := a.Dispatch("method.image.downloadStatus", map[string]any{"taskId": res["taskId"]})
+		if st["status"] == "failed" || st["status"] == "completed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("download did not settle: %v", st)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	// Generic method.* compatibility.
 	res, err = a.Dispatch("method.some.future.action", map[string]any{"x": 1})

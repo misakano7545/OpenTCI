@@ -54,7 +54,17 @@ func TestCelinkUnicastRoundTrip(t *testing.T) {
 	if got.Size != int64(len(data)) || got.SHA256 == "" {
 		t.Fatalf("unexpected result: %+v", got)
 	}
-	sent, total, done := sender.Stats()
+	// The receiver finishes as soon as the last chunk lands; wait for the
+	// sender goroutine to complete before defer closes its socket.
+	var sent, total int64
+	var done bool
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		sent, total, done = sender.Stats()
+		if done || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if !done || sent != total || total != int64(len(data)) {
 		t.Fatalf("sender stats sent=%d total=%d done=%v", sent, total, done)
 	}
