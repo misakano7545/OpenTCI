@@ -132,7 +132,7 @@ func (a *Agent) networkState() map[string]any {
 }
 
 // propertyConfig returns one stored property as {key,status,type,value}.
-func (a *Agent) propertyConfig(key string) map[string]any {
+func (a *Agent) propertyConfig(key, typ string) map[string]any {
 	var m map[string]any
 	if !a.readState("property.json", &m) || m == nil {
 		m = map[string]any{}
@@ -142,16 +142,28 @@ func (a *Agent) propertyConfig(key string) map[string]any {
 	if ok {
 		value = fmt.Sprint(v)
 	}
-	return map[string]any{"key": key, "status": 0, "type": "", "value": value}
+	// shortcut: status enum not pinned by RE; always 0 (ok), revisit if a capture shows otherwise
+	return map[string]any{"key": key, "status": 0, "type": typ, "value": value}
 }
 
 // setPropertyConfig stores key/value or the whole property map.
 func (a *Agent) setPropertyConfig(params map[string]any) map[string]any {
+	key := common.Str(params, "key")
+	typ := common.Str(params, "type")
+	if key == "schoolLogo" {
+		value := common.Str(params, "value")
+		n, err := a.saveSchoolLogo(value)
+		out := map[string]any{"key": key, "status": 0, "type": typ, "value": value, "bytes": n}
+		if err != nil {
+			out["status"], out["error"] = 1, err.Error()
+		}
+		return out
+	}
 	var m map[string]any
 	if !a.readState("property.json", &m) || m == nil {
 		m = map[string]any{}
 	}
-	if key := common.Str(params, "key"); key != "" {
+	if key != "" {
 		if v, ok := params["value"]; ok {
 			m[key] = v
 		}

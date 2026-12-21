@@ -71,7 +71,7 @@
 - **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖；真实主板/网卡/显卡驱动兼容性需在目标机器运行 `build/vmtest/hw-acceptance.sh` 收集证据（本仓库环境无真机）。
 - **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现；已用 openssl 独立向量核对 `super_connect` 加解密、用 RE 录得的 116 个 method 名/字段回放 dispatcher，但**未**把原厂专有二进制与本实现放到同一网络逐包对比（原厂二进制不可分发且环境无真机）。
 - **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时写入 diskvar 扩展表；真实固件需允许写入或预置变量，diskvar 仅作后备（单变量名/值不含 `=`、NUL、换行；单块约 240 字节扩展空间）。
-- **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 11–13 轮全量反编译，266,353 个函数 99.97% 已解）确认：15 个 `method.*` 逐字段与 `swos-ability` 注册/OTA 字段无静态字面量；本轮复核未发现影响 OpenTCI 协议的新增可判定项（`12376` 侧 `no_handle` 列表与 GuestAgent 侧方法归属见 `DYNAMIC_NOTES.md` §10）。
+- **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 14–15 轮，`guesttool/METHOD_SCHEMA.md`）：原 15 个无字段 `method.*` 中 11 个已在 MetaOSUI-CPP 宿主侧还原字段/结构体（`device.set.hide.drive`、`device.status.monitor`、`deviceCode.edit/prepare`、`property.config.get/set/clear` + `schoolLogo` 特殊 key、`software_activity.v2.activity.get`、`software_activity.v3.icon.get_by_software`、`system.reboot`/`image.ignore` 无参），已按此实现在 `internal/guesttool/re_methods.go`；`method.log.colletool` 更正为真实注册名 `method.log.collectLog`（alias 保留）；`device.openUrl`/`shareDatafsType`/`rebootToModifyImage`/`log.colletool` 4 个 guest-only 方法请求字段字面量仍取不到（`device.openUrl` 行为已知：执行 cmd、5 s 超时、响应 `result`）。`swos-ability` 注册/OTA 字段仍无静态字面量。
 - **磁盘分区扩容 / 真机数据盘布局**：差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
 
 ## 5. 安全说明

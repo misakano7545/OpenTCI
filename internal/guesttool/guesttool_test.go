@@ -3,6 +3,7 @@ package guesttool
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -993,5 +994,95 @@ func TestREMethodConformance(t *testing.T) {
 	}
 	if res, _ := a.Dispatch("method.imageImport.listUDiskImages", map[string]any{}); res["images"] == nil {
 		t.Errorf("listUDiskImages = %v", res)
+	}
+}
+
+// TestREMethodFieldsRound14 covers the methods whose wire fields were pinned
+// in SeewoTCI RE rounds 14-15 (evidence/guesttool/method_fields.json).
+func TestREMethodFieldsRound14(t *testing.T) {
+	a := newTestAgent(t)
+	// device.openUrl -> {result:{...}} (dry run without AllowSystemActions).
+	res, err := a.Dispatch("method.device.openUrl", map[string]any{"cmd": "echo hi"})
+	if err != nil || res["result"] == nil {
+		t.Fatalf("openUrl: %v %v", res, err)
+	}
+	if _, ok := res["result"].(map[string]any)["exitCode"]; !ok {
+		t.Fatalf("openUrl result lacks exitCode: %v", res)
+	}
+	// device.status.monitor -> status/isOpen bools.
+	res, _ = a.Dispatch("method.device.status.monitor", map[string]any{"isOpen": true})
+	if res["isOpen"] != true || res["status"] != true {
+		t.Fatalf("status.monitor = %v", res)
+	}
+	// device.set.hide.drive -> SetHideDriveParam{markId,versionId,driveLetter}.
+	if _, err := a.Dispatch("method.device.set.hide.drive", map[string]any{"markId": "m1", "versionId": "v1", "driveLetter": "D"}); err != nil {
+		t.Fatal(err)
+	}
+	var hd map[string]any
+	if !a.readState("hide-drive.json", &hd) || hd["driveLetter"] != "D" {
+		t.Fatalf("hide-drive state = %v", hd)
+	}
+	// deviceCode.edit / prepare.
+	res, _ = a.Dispatch("method.deviceCode.edit", map[string]any{"key": "k", "type": 1, "deviceCode": "0421"})
+	if res["deviceCode"] != "0421" || res["state"] == nil {
+		t.Fatalf("deviceCode.edit = %v", res)
+	}
+	res, _ = a.Dispatch("method.deviceCode.prepare", map[string]any{"code": "7777"})
+	if res["code"] != "7777" || res["deviceCode"] != "7777" {
+		t.Fatalf("deviceCode.prepare = %v", res)
+	}
+	// property.config.set schoolLogo -> <dataDisk>/logo.bmp; get/clear by key.
+	logo := base64.StdEncoding.EncodeToString([]byte("BMlogo"))
+	res, _ = a.Dispatch("method.property.config.set", map[string]any{"type": "watermark", "key": "schoolLogo", "value": logo})
+	if res["status"] != 0 {
+		t.Fatalf("schoolLogo set = %v", res)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.cfg.DiskDir, "logo.bmp")); err != nil || string(b) != "BMlogo" {
+		t.Fatalf("logo.bmp = %q %v", b, err)
+	}
+	_, _ = a.Dispatch("method.property.config.set", map[string]any{"key": "device_role", "value": "teacher"})
+	res, _ = a.Dispatch("method.property.config.get", map[string]any{"key": "device_role", "type": "role"})
+	if res["value"] != "teacher" || res["type"] != "role" {
+		t.Fatalf("property.config.get = %v", res)
+	}
+	_, _ = a.Dispatch("method.property.config.clear", map[string]any{"key": "device_role"})
+	res, _ = a.Dispatch("method.property.config.get", map[string]any{"key": "device_role"})
+	if res["value"] != "" {
+		t.Fatalf("clear by key failed: %v", res)
+	}
+	// software_activity.v2.activity.get -> the 19 GetActivityResponse keys.
+	_, _ = a.db.Exec(`INSERT INTO activity(software,version,boot_id,start_at,end_at,duration_ms) VALUES ('wps','12.1',1,'2026-12-21T00:00:00Z','2026-12-21T00:10:00Z',600000)`)
+	res, _ = a.Dispatch("method.software_activity.v2.activity.get", map[string]any{"page": 1, "perPage": 10, "sortBy": "duration", "sortOrder": "desc"})
+	for _, k := range []string{"asc", "desc", "dimensions", "duration", "iconData", "id", "items", "metrics", "name", "page", "perPage", "presence", "size", "software", "sortBy", "sortOrder", "timesOfRun", "total", "version"} {
+		if _, ok := res[k]; !ok {
+			t.Errorf("activity.get missing %q: %v", k, res)
+		}
+	}
+	if res["total"] != 1 {
+		t.Fatalf("activity total = %v", res["total"])
+	}
+	// software_activity.v3.icon.get_by_software.
+	res, _ = a.Dispatch("method.software_activity.v3.icon.get_by_software", map[string]any{"softwareName": "wps"})
+	if s, _ := res["dataUrl"].(string); !strings.HasPrefix(s, "data:image/") || res["sha1"] == "" {
+		t.Fatalf("icon = %v", res)
+	}
+	// shareDataDisk.get, system.reboot (dry run), rebootToModifyImage.
+	res, _ = a.Dispatch("method.shareDataDisk.get", nil)
+	if res["dataDisk"] != a.cfg.DiskDir {
+		t.Fatalf("shareDataDisk = %v", res)
+	}
+	if res, _ = a.Dispatch("method.system.reboot", nil); res["dryRun"] != true {
+		t.Fatalf("system.reboot = %v", res)
+	}
+	if res, _ = a.Dispatch("method.system.rebootToModifyImage", nil); res["success"] != true {
+		t.Fatalf("rebootToModifyImage = %v", res)
+	}
+	// log.collectLog (the real registered name) and the colletool alias.
+	res, _ = a.Dispatch("method.log.collectLog", nil)
+	if res["success"] != true {
+		t.Fatalf("collectLog = %v", res)
+	}
+	if p, _ := res["file"].(string); !common.PathExists(p) {
+		t.Fatalf("collectLog file missing: %v", res)
 	}
 }

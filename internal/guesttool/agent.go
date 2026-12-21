@@ -373,13 +373,25 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		return map[string]any{"success": true, "cleared": cleared}, nil
 	case "method.device.switch.image", "method.device.switch.image.auth":
 		return a.switchImage(params)
-	case "method.device.set.hide.drive", "method.device.set.screen.resolution", "method.device.set.screen.sign",
-		"method.device.status.monitor", "method.device.openUrl", "method.device.handup",
+	case "method.device.openUrl":
+		return a.openURL(params), nil
+	case "method.device.status.monitor":
+		return a.statusMonitor(params), nil
+	case "method.device.set.hide.drive":
+		_ = a.writeState("hide-drive.json", map[string]any{"markId": common.Str(params, "markId"), "versionId": common.Str(params, "versionId"), "driveLetter": common.Str(params, "driveLetter"), "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true}, nil
+	case "method.device.set.screen.resolution", "method.device.set.screen.sign",
+		"method.device.handup",
 		"method.device.save.admin.pwd", "method.device.save.device.code", "method.feature.lockDevice",
 		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current",
 		"method.system.switchOS":
 		_ = a.writeState("last-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true, "simulated": !a.cfg.AllowSystemActions}, nil
+	case "method.system.reboot":
+		return a.systemAction("system.reboot", "reboot")
+	case "method.system.rebootToModifyImage":
+		_ = a.writeState("reboot-to-modify-image.json", map[string]any{"at": common.Now()})
+		return map[string]any{"success": true, "accepted": true}, nil
 	case "method.imageImport.listUDiskImages":
 		imgs := []map[string]any{}
 		for _, it := range a.listImages() {
@@ -406,9 +418,25 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 	case "method.filetransfer.pushFile.install", "method.filetransfer.pushFile.feedback", "method.filetransfer.pushFile.break", "method.software.install", "method.install.software":
 		_ = a.writeState("filetransfer.json", map[string]any{"method": method, "params": params, "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true, "taskId": common.RandomID(8)}, nil
-	case "method.deviceCode.start", "method.deviceCode.edit", "method.deviceCode.save", "method.deviceCode.finish", "method.deviceCode.clear", "method.deviceCode.prepare":
+	case "method.deviceCode.edit":
+		return a.deviceCodeEdit(params), nil
+	case "method.deviceCode.prepare":
+		return a.deviceCodePrepare(params), nil
+	case "method.deviceCode.start", "method.deviceCode.save", "method.deviceCode.finish", "method.deviceCode.clear":
 		_ = a.writeState("device-code.json", map[string]any{"method": method, "params": params, "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true, "code": common.Str(params, "code")}, nil
+	case "method.software_activity.v2.activity.get":
+		return a.softwareActivity(params), nil
+	case "method.software_activity.v3.icon.get_by_software":
+		return a.softwareIcon(params), nil
+	case "method.shareDataDisk.get":
+		return a.shareDataDisk(), nil
+	case "method.log.collectLog", "method.log.colletool":
+		// RE round 15: the registered name is method.log.collectLog.
+		return a.collectLog(), nil
+	case "method.log.collectLog.result":
+		_ = a.writeState("last-method.json", map[string]any{"method": method, "params": params, "at": common.Now()})
+		return map[string]any{"success": true, "accepted": true}, nil
 	case "method.common.onWebReady", "method.common.toast.push", "method.common.uninstallguesttool",
 		"method.bindInfo.get", "method.command.istci", "method.common.softversion", "method.device.status.monitor.report":
 		return map[string]any{"success": true, "isTci": true, "version": a.cfg.Version, "bindInfo": map[string]any{}}, nil
@@ -426,12 +454,11 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 	case "method.system.networkState":
 		return a.networkState(), nil
 	case "method.property.config.get":
-		return a.propertyConfig(common.Str(params, "key")), nil
+		return a.propertyConfig(common.Str(params, "key"), common.Str(params, "type")), nil
 	case "method.property.config.set", "method.property.config.batch.set":
 		return a.setPropertyConfig(params), nil
 	case "method.property.config.clear":
-		_ = os.Remove(a.statePath("property.json"))
-		return map[string]any{"success": true}, nil
+		return a.clearPropertyConfig(params), nil
 	case "method.image.load":
 		res, err := a.switchImage(params)
 		if err != nil {
@@ -671,8 +698,7 @@ func (a *Agent) hSoftwareIcon(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = r.URL.Query().Get("softwareName")
 	}
-	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="12" fill="#4f8cff"/><text x="32" y="40" font-size="24" text-anchor="middle" fill="white">` + svgEscape(firstRune(name)) + `</text></svg>`
-	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"software": name, "icon": "data:image/svg+xml;base64," + base64Encode([]byte(svg))}})
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"software": name, "icon": a.softwareIconDataURL(name)}})
 }
 
 func firstRune(s string) string {
