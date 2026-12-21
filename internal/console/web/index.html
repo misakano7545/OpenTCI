@@ -3,117 +3,628 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenTCI 控制台</title>
+<title>MisakaOS 控制台</title>
 <style>
-:root{--bg:#0b1220;--panel:#121b2e;--panel2:#17233b;--line:#243352;--text:#e6edf7;--muted:#8ea0bf;--accent:#4f8cff;--ok:#2fbf71;--warn:#f0b429;--bad:#ef5350}
-*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
-button,input,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:6px}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{background:#3a1d24;border-color:#5c2a33;color:#ff9a9a}
-input,select{background:#0d1526;border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:6px;outline:none}input:focus{border-color:var(--accent)}
-#login{min-height:100vh;display:flex;align-items:center;justify-content:center}
-.login-card{width:340px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px}
-.login-card h1{font-size:20px;margin:0 0 4px}.login-card p{color:var(--muted);margin:0 0 20px;font-size:13px}
-.login-card input{width:100%;margin-bottom:12px}.login-card button{width:100%}
-#app{display:none;min-height:100vh}
-header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-.brand{font-weight:700;font-size:16px;letter-spacing:.2px}.brand span{color:var(--accent)}
-nav{display:flex;gap:4px;flex:1}nav button{background:transparent;border-color:transparent;color:var(--muted)}nav button.active{background:var(--panel2);color:var(--text);border-color:var(--line)}
-.who{color:var(--muted);font-size:13px}
-main{padding:20px;max-width:1440px;margin:0 auto}
-h2{font-size:16px;margin:0 0 14px}h3{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:600}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}.card .k{color:var(--muted);font-size:12px}.card .v{font-size:26px;font-weight:700;margin-top:6px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+:root{--bg:#f4f6fb;--panel:#fff;--panel2:#f7f9fd;--line:#e3e8f0;--text:#1c2436;--muted:#6b7a90;--accent:#2f7cf6;--accent2:#7c5cfc;--ok:#12a150;--bad:#e5484d;--warn:#f5a524}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg)}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--text);padding:7px 14px;border-radius:9px;transition:.15s}
+button:hover{border-color:#b9cdf3;background:#f8fbff}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#2568d6}
+button.danger{background:#fff;border-color:#f3c0c2;color:var(--bad)}
+button.danger:hover{background:#fff2f2}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+button.ghost:hover{background:#eef3fb;color:var(--text)}
+button:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;color:var(--text);outline:none;width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,124,246,.12)}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+.muted{color:var(--muted)}
+
+/* login */
+#loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+ background:radial-gradient(1100px 560px at 12% -10%,#dbe9ff 0,transparent 55%),radial-gradient(900px 500px at 108% 8%,#e9e0ff 0,transparent 52%),#f4f6fb}
+.login-card{width:392px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:20px;padding:34px 32px 24px;box-shadow:0 18px 50px rgba(31,54,102,.12)}
+.mark{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin-bottom:16px}
+.login-card h1{margin:0 0 2px;font-size:21px}.login-card .sub{margin:0 0 24px;color:var(--muted)}
+.field{margin-bottom:14px}.field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.pw{position:relative}.pw input{padding-right:44px}.pw button{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:transparent;padding:6px 8px;color:var(--muted)}
+.block{width:100%;padding:10px;font-size:15px;margin-top:4px}
+.err{color:var(--bad);min-height:20px;font-size:12.5px;margin:2px 0 8px}
+.login-foot{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+
+/* app shell */
+#appView{display:flex;min-height:100vh}
+.sidebar{width:226px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 12px;flex-shrink:0}
+.side-brand{display:flex;align-items:center;gap:10px;padding:2px 8px 18px}
+.side-brand .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:800}
+.side-brand b{display:block;font-size:15px}.side-brand small{color:var(--muted);font-size:11.5px}
+#nav{display:flex;flex-direction:column;gap:2px;flex:1}
+#nav button{text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:9px;color:#44546d;display:flex;align-items:center;gap:10px}
+#nav button:hover{background:#f1f5fc;color:var(--text)}
+#nav button.active{background:#eaf2ff;color:var(--accent);font-weight:600}
+#nav .dot{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.55}
+.side-foot{padding:12px 8px 2px;color:var(--muted);font-size:11.5px;border-top:1px solid var(--line)}
+.content{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;background:rgba(255,255,255,.75);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.topbar h1{font-size:18px;margin:0}
+.top-right{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.who{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);padding:5px 12px;border-radius:999px}
+.who i{width:22px;height:22px;border-radius:50%;background:#eaf2ff;color:var(--accent);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700}
+main{padding:24px 28px 48px;max-width:1500px;width:100%}
+h2{font-size:16px;margin:0 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+.card .k{color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:6px}
+.card .v{font-size:28px;font-weight:700;margin-top:6px;letter-spacing:-.5px}
+.card .s{color:var(--muted);font-size:12px;margin-top:2px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:18px}
+.panel h3{font-size:14px;margin:0 0 12px;color:#3a4a63}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:1100px){.grid2{grid-template-columns:1fr}}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-weight:600}tr:hover td{background:#0f182a}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px}.badge.ok{background:#123223;color:#6fe3a1}.badge.off{background:#2a2f3a;color:#93a1b5}
-.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:900px){.two{grid-template-columns:1fr}}
-.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--line);padding:10px 14px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none}.toast.show{opacity:1}
-.muted{color:var(--muted)}.list{list-style:none;padding:0;margin:0}.list li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.row input,.row select{width:auto;min-width:140px}
+.row .grow{flex:1;min-width:180px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
+th{color:var(--muted);font-weight:600;font-size:12px;background:var(--panel2)}
+tr:hover td{background:#fafcff}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:12px}
+.badge.ok{background:#e8f7ee;color:#0f7a3e}.badge.off{background:#eef1f6;color:#7b8798}
+.badge.warn{background:#fff4e0;color:#a15c00}
+td .ops{display:flex;gap:6px;flex-wrap:wrap}
+td .ops button{padding:4px 9px;font-size:12px;border-radius:7px}
+.empty{color:var(--muted);text-align:center;padding:22px}
+.bar{height:8px;border-radius:999px;background:#eef2f9;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.list li .t{flex:1;min-width:0}
+.list li .s{color:var(--muted);font-size:12px}
+pre.out{background:#0e1626;color:#c9d6ea;border-radius:10px;padding:12px 14px;margin:10px 0 0;max-height:260px;overflow:auto;font:12px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.toast{position:fixed;right:22px;bottom:22px;background:#1c2436;color:#fff;padding:11px 16px;border-radius:10px;opacity:0;transform:translateY(6px);transition:.2s;pointer-events:none;z-index:30;max-width:420px}
+.toast.show{opacity:1;transform:none}
+.modal{position:fixed;inset:0;background:rgba(14,22,38,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+.modal.show{display:flex}
+.modal-box{background:#fff;border-radius:16px;max-width:480px;width:100%;padding:24px;box-shadow:0 24px 60px rgba(14,22,38,.25)}
+.modal-box h3{margin:0 0 10px;font-size:17px}
+.wizard-box{max-width:560px}
+.wsteps{display:flex;gap:8px;margin:4px 0 18px;flex-wrap:wrap}
+.wstep{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px}
+.wstep b{width:21px;height:21px;border-radius:50%;background:#e9eef7;display:grid;place-items:center;font-size:11.5px}
+.wstep.active{color:var(--text)}.wstep.active b{background:var(--accent);color:#fff}
+.wstep.done b{background:var(--ok);color:#fff}
+.welcome{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.welcome .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:800;font-size:19px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.upload-progress{height:6px;border-radius:999px;background:#eef2f9;overflow:hidden;margin-top:8px;display:none}.upload-progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.check{display:flex;align-items:center;gap:8px}.check input{width:auto}
 </style>
 </head>
 <body>
-<div id="login">
+
+<!-- 登录 / 输入密码界面 -->
+<div id="loginView">
   <form class="login-card" id="loginForm">
-    <h1>OpenTCI <span>控制台</span></h1>
-    <p>云桌面管理平台 · 请登录</p>
-    <input id="loginName" placeholder="用户名" value="admin" autocomplete="username">
-    <input id="loginPass" type="password" placeholder="密码" autocomplete="current-password">
-    <button class="primary" type="submit">登录</button>
-    <p id="loginErr" style="color:#ff9a9a;margin:12px 0 0;min-height:18px"></p>
+    <div class="mark">M</div>
+    <h1>MisakaOS 控制台</h1>
+    <p class="sub">云桌面管理平台 · 请输入管理员密码登录</p>
+    <div class="field"><label for="loginName">用户名</label><input id="loginName" value="admin" autocomplete="username"></div>
+    <div class="field"><label for="loginPass">密码</label>
+      <div class="pw"><input id="loginPass" type="password" placeholder="请输入密码" autocomplete="current-password"><button type="button" id="pwToggle" title="显示/隐藏密码">显示</button></div>
+    </div>
+    <div class="err" id="loginErr"></div>
+    <button class="primary block" id="loginBtn" type="submit">登 录</button>
+    <div class="login-foot"><span id="loginVer">MisakaOS</span><span>所有功能免费开放</span></div>
   </form>
 </div>
-<div id="app">
-  <header>
-    <div class="brand">Open<span>TCI</span></div>
+
+<!-- 管理界面 -->
+<div id="appView" hidden>
+  <aside class="sidebar">
+    <div class="side-brand"><span class="logo">M</span><div><b>MisakaOS</b><small>云桌面控制台</small></div></div>
     <nav id="nav">
-      <button data-view="dashboard" class="active">概览</button>
-      <button data-view="devices">终端</button>
-      <button data-view="groups">分组</button>
-      <button data-view="images">镜像</button>
-      <button data-view="users">用户</button>
-      <button data-view="settings">设置</button>
+      <button data-view="overview" class="active"><span class="dot"></span>概览</button>
+      <button data-view="devices"><span class="dot"></span>终端管理</button>
+      <button data-view="groups"><span class="dot"></span>分组管理</button>
+      <button data-view="images"><span class="dot"></span>镜像管理</button>
+      <button data-view="policies"><span class="dot"></span>计划策略</button>
+      <button data-view="network"><span class="dot"></span>网络服务</button>
+      <button data-view="users"><span class="dot"></span>用户与角色</button>
+      <button data-view="audit"><span class="dot"></span>审计日志</button>
+      <button data-view="settings"><span class="dot"></span>系统设置</button>
     </nav>
-    <span class="who" id="who"></span>
-    <button id="logoutBtn">退出</button>
-  </header>
-  <main id="view"></main>
+    <div class="side-foot" id="sideVer">MisakaOS Console</div>
+  </aside>
+  <div class="content">
+    <header class="topbar">
+      <h1 id="viewTitle">概览</h1>
+      <div class="top-right">
+        <span class="who"><i id="whoAvatar">A</i><span id="who"></span></span>
+        <button class="ghost" id="refreshBtn">刷新</button>
+        <button class="ghost" id="logoutBtn">退出</button>
+      </div>
+    </header>
+    <main id="view"></main>
+  </div>
 </div>
+
+<!-- 初始化向导弹窗 -->
+<div class="modal" id="wizard">
+  <div class="modal-box wizard-box">
+    <div class="wsteps" id="wsteps"></div>
+    <div id="wbody"></div>
+    <div class="row" style="justify-content:flex-end;margin:18px 0 0" id="wactions"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
+
 <script>
-const $=s=>document.querySelector(s), h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtBytes=n=>{n=Number(n||0);const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]};
-async function api(path,opts={}){const o={credentials:'same-origin',headers:{'Content-Type':'application/json'},...opts};if(o.body&&typeof o.body!=='string')o.body=JSON.stringify(o.body);const r=await fetch(path,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok||(j&&j.code!=='000000')){if(r.status===401&&path!=='/check-login'){showLogin()}throw new Error((j&&j.message)||('HTTP '+r.status))}return j&&j.data}
-function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2400)}
-function showLogin(){$('#login').style.display='flex';$('#app').style.display='none'}
-let currentUser=null,view='dashboard';
-async function boot(){try{const d=await api('/check-login');currentUser=d.user;$('#who').textContent=(d.user.displayName||d.user.name)+' · '+(d.user.roleKey||'');$('#login').style.display='none';$('#app').style.display='block';render()}catch(e){showLogin()}}
-$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();$('#loginErr').textContent='';try{await api('/login',{method:'POST',body:{name:$('#loginName').value,password:$('#loginPass').value}});boot()}catch(err){$('#loginErr').textContent=err.message}});
-$('#logoutBtn').onclick=async()=>{try{await api('/logout',{method:'POST',body:{}})}catch(e){}showLogin()};
-$('#nav').onclick=e=>{const b=e.target.closest('button[data-view]');if(!b)return;view=b.dataset.view;document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));render()};
-async function render(){const v=$('#view');v.innerHTML='<div class="muted">加载中…</div>';try{await ({dashboard:renderDashboard,devices:renderDevices,groups:renderGroups,images:renderImages,users:renderUsers,settings:renderSettings}[view])()}catch(e){v.innerHTML='<div class="panel">加载失败：'+h(e.message)+'</div>'}}
-async function renderDashboard(){const d=await api('/api/dashboard/stats',{method:'POST',body:{}});const g=await api('/api/dashboard/groups',{method:'POST',body:{}}).catch(()=>({groups:[]}));$('#view').innerHTML=`
-<h2>数据概览</h2><div class="cards">
-<div class="card"><div class="k">终端总数</div><div class="v">${d.deviceTotal}</div></div>
-<div class="card"><div class="k">在线终端</div><div class="v" style="color:var(--ok)">${d.deviceOnline}</div></div>
-<div class="card"><div class="k">离线终端</div><div class="v">${d.deviceOffline}</div></div>
-<div class="card"><div class="k">镜像数量</div><div class="v">${d.imageTotal}</div></div>
-<div class="card"><div class="k">分组数量</div><div class="v">${d.groupTotal}</div></div>
-<div class="card"><div class="k">运行中任务</div><div class="v">${d.runningTasks}</div></div></div>
-<div class="panel"><h3>分组终端数</h3><table><thead><tr><th>分组</th><th>终端数</th></tr></thead><tbody>${(g.groups||[]).map(x=>`<tr><td>${h(x.groupName)}</td><td>${x.count}</td></tr>`).join('')||'<tr><td colspan="2" class="muted">暂无分组</td></tr>'}</tbody></table></div>`}
-async function renderDevices(){const d=await api('/api/device/list',{method:'POST',body:{page:1,pageSize:200}});$('#view').innerHTML=`
-<h2>终端管理</h2><div class="panel"><div class="row"><input id="devKw" placeholder="搜索名称 / IP / MAC"><button class="primary" id="devSearch">搜索</button><button id="wakeAll">全部唤醒</button><span class="muted">共 ${d.total} 台，在线 ${d.onlineCount} 台</span></div>
-<table><thead><tr><th>名称</th><th>IP</th><th>MAC</th><th>CPU</th><th>内存</th><th>云桌面版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="devBody">
-${d.devices.map(x=>`<tr><td>${h(x.name)}</td><td class="mono">${h(x.ip)}</td><td class="mono">${h(x.mac)}</td><td>${h(x.cpuModel||'-')}</td><td>${fmtBytes(x.memorySize)}</td><td>${h(x.cloudDesktopVersion||'-')}</td><td><span class="badge ${x.online?'ok':'off'}">${x.online?'在线':'离线'}</span></td><td><button data-cmd="reboot" data-mac="${h(x.mac)}">重启</button> <button data-cmd="shutdown" data-mac="${h(x.mac)}">关机</button> <button class="danger" data-remove="${h(x.mac)}">移除</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">暂无终端</td></tr>'}</tbody></table></div>`;
-$('#devSearch').onclick=async()=>{const kw=$('#devKw').value;const r=await api('/api/device/search',{method:'POST',body:{keyword:kw}});toast('搜索到 '+r.total+' 台终端')};
-$('#wakeAll').onclick=async()=>{const r=await api('/api/wakeup/all',{method:'POST',body:{}});toast('已唤醒 '+r.count+' 台设备');renderDevices()};
-$('#devBody').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.cmd){const r=await api('/api/devices/command',{method:'POST',body:{devices:[{mac:b.dataset.mac}],command:{type:b.dataset.cmd,params:{}}}});toast('指令已下发');}if(b.dataset.remove){await api('/api/device/remove',{method:'POST',body:{mac:b.dataset.remove}});toast('已移入灰名单');renderDevices()}}}
-async function renderGroups(){const f=await api('/api/group-folder/list');const g=await api('/api/group/list');$('#view').innerHTML=`
-<h2>分组管理</h2><div class="two"><div class="panel"><h3>分组目录</h3><div class="row"><input id="folderName" placeholder="新目录名称"><button class="primary" id="addFolder">新建目录</button></div><ul class="list">${(f.folders||[]).map(x=>`<li><span>${h(x.folderName)}</span><span class="muted mono">#${x.id}</span></li>`).join('')||'<li class="muted">暂无目录</li>'}</ul></div>
-<div class="panel"><h3>设备分组</h3><div class="row"><input id="groupName" placeholder="新分组名称"><button class="primary" id="addGroup">新建分组</button></div><ul class="list">${(g.groups||[]).map(x=>`<li><span>${h(x.groupName)}</span><span class="muted">${x.deviceCount} 台设备</span></li>`).join('')||'<li class="muted">暂无分组</li>'}</ul></div></div>`;
-$('#addFolder').onclick=async()=>{await api('/api/group-folder/add',{method:'POST',body:{name:$('#folderName').value}});toast('目录已创建');renderGroups()};
-$('#addGroup').onclick=async()=>{await api('/api/group/add',{method:'POST',body:{name:$('#groupName').value}});toast('分组已创建');renderGroups()}}
-async function renderImages(){const d=await api('/api/image/list');const t=await api('/api/image/tasks');$('#view').innerHTML=`
-<h2>镜像管理</h2><div class="panel"><h3>本地镜像仓库</h3><div class="row"><input type="file" id="imgFile"><button class="primary" id="imgUpload">上传镜像</button><span class="muted">目录：${h(await api('/api/image/data-dir').then(x=>x.dataDir))}</span></div>
-<table><thead><tr><th>名称</th><th>类型</th><th>大小</th><th>路径</th><th>操作</th></tr></thead><tbody>${(d.items||[]).map(x=>`<tr><td>${h(x.name)}</td><td>${x.type==='folder'?'目录':'镜像'}</td><td>${x.type==='folder'?'-':fmtBytes(x.size)}</td><td class="mono">${h(x.path)}</td><td><button class="danger" data-del="${h(x.path)}">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">暂无镜像</td></tr>'}</tbody></table></div>
-<div class="panel"><h3>镜像任务</h3><table><thead><tr><th>任务 ID</th><th>类型</th><th>状态</th><th>进度</th></tr></thead><tbody>${(t.tasks||[]).map(x=>`<tr><td class="mono">${h(x.id)}</td><td>${h(x.kind)}</td><td>${h(x.status)}</td><td>${x.progress}%</td></tr>`).join('')||'<tr><td colspan="4" class="muted">暂无任务</td></tr>'}</tbody></table></div>`;
-$('#imgUpload').onclick=async()=>{const f=$('#imgFile').files[0];if(!f)return toast('请选择文件');const fd=new FormData();fd.append('file',f);const r=await fetch('/upload-image',{method:'POST',body:fd,credentials:'same-origin'});const j=await r.json();if(j.code!=='000000')return toast(j.message||'上传失败');toast('上传成功');renderImages()};
-$('#view').onclick=async e=>{const b=e.target.closest('button[data-del]');if(b){await api('/api/image/delete',{method:'POST',body:{path:b.dataset.del}});toast('已删除');renderImages()}}}
-async function renderUsers(){const u=await api('/api/remote-user/list');const r=await api('/api/role/list');$('#view').innerHTML=`
-<h2>用户与角色</h2><div class="two"><div class="panel"><h3>用户</h3><table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th></tr></thead><tbody>${(u.users||[]).map(x=>`<tr><td>${h(x.name)}</td><td>${h(x.displayName)}</td><td>${h(x.roleName||x.roleKey)}</td></tr>`).join('')}</tbody></table></div>
-<div class="panel"><h3>角色</h3><ul class="list">${(r.roles||[]).map(x=>`<li><span>${h(x.name)}</span><span class="muted">${(x.permissions||[]).length} 项权限</span></li>`).join('')}</ul></div></div>`}
-async function renderSettings(){const c=await api('/api/config');const s=await api('/api/dashboard/stats',{method:'POST',body:{}});$('#view').innerHTML=`
-<h2>系统设置</h2><div class="panel"><h3>服务端配置</h3><div class="row"><span class="muted">版本</span><span>${h((await api('/api/version')).version)}</span></div>
-<div class="row"><span class="muted">托管模式</span><span>${c.hostedMode?'是':'否'}</span></div>
-<div class="row"><span class="muted">传输方式</span><span>${h(c.transferType)} / ${h(c.imageTransferType)}</span></div>
-<div class="row"><span class="muted">数据目录</span><span class="mono">${h(c.dataDir)}</span></div>
-<div class="row"><span class="muted">镜像服务</span><span class="mono">${h(c.imageServiceUrl||'-')}</span></div>
-<div class="row"><span class="muted">升级服务</span><span class="mono">${h(c.upgraderUrl||'-')}</span></div>
-<div class="row"><button id="tokenBtn">签发升级令牌</button></div><pre class="mono muted" id="settingsOut"></pre></div>
-<div class="panel"><h3>系统信息</h3><pre class="mono muted">${h(JSON.stringify(s,null,2))}</pre></div>`;
-$('#tokenBtn').onclick=async()=>{try{const r=await api('/api/upgrader/token',{method:'POST',body:{}});$('#settingsOut').textContent='token: '+r.token+'\nfile: '+r.tokenFile}catch(e){toast(e.message)}};
-boot();
+const fmtTime=s=>s?String(s).replace('T',' ').replace(/(\.\d+)?Z?$/,''):'-';
+let me=null,view='overview';
+
+async function api(path,opts={}){
+  const o={credentials:'same-origin',...opts,headers:{...opts.headers}};
+  if(o.body!==undefined && typeof o.body!=='string' && !(o.body instanceof FormData)){
+    o.headers['Content-Type']='application/json'; o.body=JSON.stringify(o.body);
+  }
+  const r=await fetch(path,o); let j=null; try{j=await r.json()}catch(e){}
+  if(r.status===401 && path!=='/check-login' && path!=='/login'){showLogin();throw new Error((j&&j.message)||'登录已过期')}
+  if(!r.ok || (j && j.code!=='000000')) throw new Error((j&&j.message)||('请求失败 HTTP '+r.status));
+  return j?j.data:null;
+}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2600)}
+
+function showLogin(){
+  $('#appView').hidden=true; $('#loginView').style.display='flex';
+  $('#loginPass').value=''; $('#loginErr').textContent='';
+  setTimeout(()=>$('#loginPass').focus(),50);
+}
+$('#pwToggle').onclick=()=>{const i=$('#loginPass');i.type=i.type==='password'?'text':'password';$('#pwToggle').textContent=i.type==='password'?'显示':'隐藏'};
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault(); $('#loginErr').textContent=''; $('#loginBtn').disabled=true;
+  try{
+    await api('/login',{method:'POST',body:{name:$('#loginName').value.trim(),password:$('#loginPass').value}});
+    await boot();
+  }catch(err){ $('#loginErr').textContent=err.message } finally{ $('#loginBtn').disabled=false }
+};
+$('#logoutBtn').onclick=async()=>{try{await api('/logout',{method:'POST',body:{}})}catch(e){} me=null; showLogin()};
+$('#refreshBtn').onclick=()=>render();
+
+async function boot(){
+  const d=await api('/check-login');
+  me=d.user;
+  $('#loginView').style.display='none'; $('#appView').hidden=false;
+  $('#who').textContent=(me.displayName||me.name)+' · '+(me.roleKey||'');
+  $('#whoAvatar').textContent=(me.displayName||me.name||'A').slice(0,1).toUpperCase();
+  try{ const v=await api('/api/version'); $('#loginVer').textContent='版本 '+v.version; $('#sideVer').textContent='MisakaOS Console · '+v.version }catch(e){}
+  let pref={value:''};
+  try{ pref=await api('/api/user-preference/get',{method:'POST',body:{key:'setupDone'}}) }catch(e){}
+  if(pref.value!=='1'){ openWizard(); }
+  setView('overview');
+}
+
+const VIEWS={overview:['概览',renderOverview],devices:['终端管理',renderDevices],groups:['分组管理',renderGroups],images:['镜像管理',renderImages],policies:['计划策略',renderPolicies],network:['网络服务',renderNetwork],users:['用户与角色',renderUsers],audit:['审计日志',renderAudit],settings:['系统设置',renderSettings]};
+function setView(v){
+  view=v; $('#viewTitle').textContent=VIEWS[v][0];
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+  render();
+}
+$('#nav').onclick=e=>{const b=e.target.closest('button[data-view]'); if(b) setView(b.dataset.view)};
+async function render(){
+  const v=$('#view'); v.innerHTML='<div class="empty">加载中…</div>';
+  try{ await VIEWS[view][1]() }catch(err){ v.innerHTML='<div class="panel"><h3>加载失败</h3><div class="muted">'+esc(err.message)+'</div></div>' }
+}
+
+/* ---------- 概览 ---------- */
+async function renderOverview(){
+  const [d,g,p]=await Promise.all([
+    api('/api/dashboard/stats',{method:'POST',body:{}}),
+    api('/api/dashboard/groups',{method:'POST',body:{}}).catch(()=>({groups:[]})),
+    api('/api/dashboard/performance',{method:'POST',body:{}}).catch(()=>({})),
+  ]);
+  const groups=g.groups||[]; const max=Math.max(1,...groups.map(x=>Number(x.count)||0));
+  const perf=Object.entries(p||{}).map(([k,v])=>`<li><span class="t">${esc(k)}</span><span class="mono">${esc(typeof v==='object'?JSON.stringify(v):v)}</span></li>`).join('');
+  $('#view').innerHTML=`
+  <div class="cards">
+    <div class="card"><div class="k">终端总数</div><div class="v">${d.deviceTotal}</div><div class="s">已登记设备</div></div>
+    <div class="card"><div class="k">在线终端</div><div class="v" style="color:var(--ok)">${d.deviceOnline}</div><div class="s">当前在线</div></div>
+    <div class="card"><div class="k">离线终端</div><div class="v">${d.deviceOffline}</div><div class="s">未响应</div></div>
+    <div class="card"><div class="k">镜像数量</div><div class="v">${d.imageTotal}</div><div class="s">本地镜像仓库</div></div>
+    <div class="card"><div class="k">分组数量</div><div class="v">${d.groupTotal}</div><div class="s">设备分组</div></div>
+    <div class="card"><div class="k">运行中任务</div><div class="v">${d.runningTasks}</div><div class="s">镜像/下发任务</div></div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h3>分组终端数</h3>
+      ${groups.length?`<table><thead><tr><th>分组</th><th style="width:52%">占比</th><th>终端数</th></tr></thead><tbody>
+        ${groups.map(x=>`<tr><td>${esc(x.groupName)}</td><td><div class="bar"><i style="width:${Math.round((Number(x.count)||0)/max*100)}%"></i></div></td><td>${x.count}</td></tr>`).join('')}
+      </tbody></table>`:'<div class="empty">暂无分组</div>'}
+    </div>
+    <div class="panel"><h3>服务性能</h3>
+      ${perf?`<ul class="list">${perf}</ul>`:'<div class="empty">暂无数据</div>'}
+    </div>
+  </div>`;
+}
+
+/* ---------- 终端管理 ---------- */
+const CMD_LABELS={'method.device.reboot':'重启','method.device.shutdown':'关机','restore':'还原','method.device.restore.defaultSetting':'默认设置','method.device.net.refresh':'刷新网络','method.device.clear.tci.recyclebin':'清空回收站'};
+async function renderDevices(){
+  let keyword='';
+  const refresh=async()=>{
+    const d=await api('/api/device/list',{method:'POST',body:{page:1,pageSize:1000,keyword}});
+    const rows=(d.devices||[]).map(x=>`<tr>
+      <td><b>${esc(x.name||'-')}</b><div class="muted mono">${esc(x.deviceId||'')}</div></td>
+      <td class="mono">${esc(x.ip||'-')}</td><td class="mono">${esc(x.mac||'-')}</td>
+      <td>${esc(x.cpuModel||'-')}</td><td>${fmtBytes(x.memorySize)}</td><td>${esc(x.cloudDesktopVersion||'-')}</td>
+      <td><span class="badge ${x.online?'ok':'off'}">${x.online?'在线':'离线'}</span></td>
+      <td><div class="ops">
+        <button data-cmd="method.device.reboot" data-mac="${esc(x.mac)}">重启</button>
+        <button data-cmd="method.device.shutdown" data-mac="${esc(x.mac)}">关机</button>
+        <button data-cmd="restore" data-mac="${esc(x.mac)}">还原</button>
+        <button data-cmd="method.device.restore.defaultSetting" data-mac="${esc(x.mac)}">默认设置</button>
+        <button data-cmd="method.device.net.refresh" data-mac="${esc(x.mac)}">刷新网络</button>
+        <button data-cmd="method.device.clear.tci.recyclebin" data-mac="${esc(x.mac)}">清空回收站</button>
+        <button class="danger" data-remove="${esc(x.mac)}">移入灰名单</button>
+      </div></td></tr>`).join('');
+    $('#devTable').innerHTML=rows||'<tr><td colspan="8" class="empty">暂无终端</td></tr>';
+    $('#devCount').textContent=`共 ${d.total} 台，在线 ${d.onlineCount} 台`;
+  };
+  const sendCmd=async(mac,cmd)=>{
+    const r=await api('/api/devices/command',{method:'POST',body:{devices:[{mac}],command:{type:cmd,params:{}}}});
+    const it=(r.results||[])[0]||{};
+    toast(it.success? '指令已下发：'+(CMD_LABELS[cmd]||cmd)+'（'+mac+'）' : '指令失败：'+(it.message||'未知原因'));
+  };
+  $('#view').innerHTML=`
+  <div class="panel">
+    <div class="row">
+      <input id="devKw" class="grow" placeholder="搜索名称 / IP / MAC / CPU 型号" value="">
+      <button class="primary" id="devSearch">搜索</button>
+      <button id="devClear">清空条件</button>
+      <button id="wakeAll">全部唤醒</button>
+      <span class="muted" id="devCount"></span>
+    </div>
+    <div class="row">
+      <input id="discStart" placeholder="起始 IP" value="192.168.1.1" style="width:150px">
+      <input id="discEnd" placeholder="结束 IP" value="192.168.1.254" style="width:150px">
+      <button id="discGo">发现终端</button><button id="discStop">停止发现</button>
+      <button id="devRefresh">刷新列表</button>
+    </div>
+    <div style="overflow:auto"><table><thead><tr><th>名称/设备ID</th><th>IP</th><th>MAC</th><th>CPU</th><th>内存</th><th>云桌面版本</th><th>状态</th><th>操作</th></tr></thead><tbody id="devTable"></tbody></table></div>
+  </div>`;
+  await refresh();
+  $('#devSearch').onclick=async()=>{keyword=$('#devKw').value.trim(); await refresh()};
+  $('#devClear').onclick=async()=>{keyword='';$('#devKw').value=''; await refresh()};
+  $('#devKw').onkeydown=e=>{if(e.key==='Enter'){keyword=e.target.value.trim();refresh()}};
+  $('#devRefresh').onclick=refresh;
+  $('#wakeAll').onclick=async()=>{try{const r=await api('/api/wakeup/all',{method:'POST',body:{}});toast('已发送唤醒包：'+r.count+' 台设备')}catch(e){toast(e.message)}};
+  $('#discGo').onclick=async()=>{try{await api('/api/discoverer/start',{method:'POST',body:{startIp:$('#discStart').value.trim(),endIp:$('#discEnd').value.trim()}});toast('设备发现已开始，稍后刷新查看')}catch(e){toast(e.message)}};
+  $('#discStop').onclick=async()=>{try{await api('/api/discoverer/stop',{method:'POST',body:{}});toast('设备发现已停止')}catch(e){toast(e.message)}};
+  $('#devTable').onclick=async e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    try{
+      if(b.dataset.cmd) await sendCmd(b.dataset.mac,b.dataset.cmd);
+      else if(b.dataset.remove){ if(!confirm('确定将 '+b.dataset.remove+' 移入灰名单？')) return; await api('/api/device/remove',{method:'POST',body:{mac:b.dataset.remove}}); toast('已移入灰名单'); await refresh() }
+    }catch(err){toast(err.message)}
+  };
+}
+
+/* ---------- 分组管理 ---------- */
+async function renderGroups(){
+  let currentGroup=0;
+  const refresh=async()=>{
+    const [f,g]=await Promise.all([api('/api/group-folder/list'),api('/api/group/list')]);
+    $('#folderList').innerHTML=(f.folders||[]).map(x=>`<li><span class="t"><b>${esc(x.folderName)}</b><div class="s">#${x.id}</div></span>
+      <button data-frename="${x.id}" data-name="${esc(x.folderName)}">重命名</button><button class="danger" data-fdel="${x.id}">删除</button></li>`).join('')||'<li class="empty">暂无目录</li>';
+    $('#groupList').innerHTML=(g.groups||[]).map(x=>`<li><span class="t"><b>${esc(x.groupName)}</b><div class="s">${x.deviceCount||0} 台设备 · #${x.id}</div></span>
+      <button data-gview="${x.id}" data-name="${esc(x.groupName)}">查看设备</button>
+      <button data-grename="${x.id}" data-name="${esc(x.groupName)}">重命名</button>
+      <button class="danger" data-gdel="${x.id}">删除</button></li>`).join('')||'<li class="empty">暂无分组</li>';
+    $('#folderOpts').innerHTML=(f.folders||[]).map(x=>`<option value="${x.id}">${esc(x.folderName)}</option>`).join('')||'<option value="">（无目录）</option>';
+  };
+  $('#view').innerHTML=`
+  <div class="grid2">
+    <div class="panel"><h3>分组目录</h3>
+      <div class="row"><input id="folderName" class="grow" placeholder="新目录名称"><button class="primary" id="addFolder">新建目录</button></div>
+      <ul class="list" id="folderList"></ul>
+    </div>
+    <div class="panel"><h3>设备分组</h3>
+      <div class="row"><input id="groupName" class="grow" placeholder="新分组名称"><select id="folderOpts" style="width:auto"></select><button class="primary" id="addGroup">新建分组</button></div>
+      <ul class="list" id="groupList"></ul>
+    </div>
+  </div>
+  <div class="panel"><h3>分组内设备</h3><div id="groupDevices"><div class="empty">选择分组后点击「查看设备」</div></div></div>`;
+  await refresh();
+  $('#addFolder').onclick=async()=>{const n=$('#folderName').value.trim();if(!n)return toast('请输入目录名称');try{await api('/api/group-folder/add',{method:'POST',body:{name:n}});$('#folderName').value='';toast('目录已创建');await refresh()}catch(e){toast(e.message)}};
+  $('#addGroup').onclick=async()=>{const n=$('#groupName').value.trim();if(!n)return toast('请输入分组名称');const folderId=Number($('#folderOpts').value||0);try{await api('/api/group/add',{method:'POST',body:{name:n,folderId}});$('#groupName').value='';toast('分组已创建');await refresh()}catch(e){toast(e.message)}};
+  $('#folderList').onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    try{
+      if(b.dataset.frename){const n=prompt('目录新名称',b.dataset.name);if(!n)return;await api('/api/group-folder/rename',{method:'POST',body:{id:Number(b.dataset.frename),name:n}});toast('目录已重命名')}
+      else if(b.dataset.fdel){if(!confirm('删除目录会级联删除其中的分组，确定？'))return;await api('/api/group-folder/delete',{method:'POST',body:{id:Number(b.dataset.fdel)}});toast('目录已删除')}
+      await refresh();
+    }catch(err){toast(err.message)}
+  };
+  $('#groupList').onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    try{
+      if(b.dataset.grename){const n=prompt('分组新名称',b.dataset.name);if(!n)return;await api('/api/group/rename',{method:'POST',body:{id:Number(b.dataset.grename),name:n}});toast('分组已重命名');await refresh()}
+      else if(b.dataset.gdel){if(!confirm('确定删除该分组？'))return;await api('/api/group/delete',{method:'POST',body:{id:Number(b.dataset.gdel)}});toast('分组已删除');await refresh()}
+      else if(b.dataset.gview){
+        currentGroup=Number(b.dataset.gview);
+        const d=await api('/api/group/device-list',{method:'POST',body:{groupId:currentGroup}});
+        const rows=(d.devices||[]).map(x=>`<tr><td>${esc(x.name||'-')}</td><td class="mono">${esc(x.ip||'-')}</td><td class="mono">${esc(x.mac||'-')}</td><td><button class="danger" data-gdev="${esc(x.mac)}">移出分组</button></td></tr>`).join('');
+        $('#groupDevices').innerHTML=`<div class="muted" style="margin-bottom:8px">分组「${esc(b.dataset.name)}」共 ${d.total} 台</div>
+          <table><thead><tr><th>名称</th><th>IP</th><th>MAC</th><th>操作</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="empty">分组内暂无设备</td></tr>'}</tbody></table>`;
+      }
+    }catch(err){toast(err.message)}
+  };
+  $('#groupDevices').onclick=async e=>{
+    const b=e.target.closest('button[data-gdev]');if(!b)return;
+    try{await api('/api/group/delete-device',{method:'POST',body:{groupId:currentGroup,mac:b.dataset.gdev}});toast('已移出分组');b.closest('tr').remove()}catch(err){toast(err.message)}
+  };
+}
+
+/* ---------- 镜像管理 ---------- */
+async function renderImages(){
+  const [d,t,dir]=await Promise.all([api('/api/image/list'),api('/api/image/tasks'),api('/api/image/data-dir')]);
+  $('#view').innerHTML=`
+  <div class="panel"><h3>本地镜像仓库 <span class="muted" style="font-weight:400;font-size:12px">目录：${esc(dir.dataDir)}</span></h3>
+    <div class="row"><input type="file" id="imgFile" style="width:auto"><button class="primary" id="imgUpload">上传镜像</button><span class="muted" id="upStatus"></span></div>
+    <div class="upload-progress" id="upBar"><i></i></div>
+    <div style="overflow:auto"><table><thead><tr><th>名称</th><th>类型</th><th>大小</th><th>路径</th><th>修改时间</th><th>操作</th></tr></thead><tbody>
+      ${(d.items||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.type==='folder'?'目录':'镜像'}</td><td>${x.type==='folder'?'-':fmtBytes(x.size)}</td><td class="mono">${esc(x.path)}</td><td>${fmtTime(x.modifiedAt)}</td><td><button class="danger" data-del="${esc(x.path)}">删除</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">暂无镜像</td></tr>'}
+    </tbody></table></div>
+  </div>
+  <div class="panel"><h3>镜像任务</h3>
+    <table><thead><tr><th>任务 ID</th><th>类型</th><th>状态</th><th>进度</th><th>创建时间</th><th>操作</th></tr></thead><tbody>
+      ${(t.tasks||[]).map(x=>`<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.kind)}</td><td>${esc(x.status)}</td><td>${x.progress}%</td><td>${fmtTime(x.createdAt)}</td>
+        <td><div class="ops"><button data-tcancel="${esc(x.id)}">取消</button><button data-tretry="${esc(x.id)}">重试</button><button class="danger" data-tdel="${esc(x.id)}">删除</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">暂无任务</td></tr>'}
+    </tbody></table>
+  </div>`;
+  $('#imgUpload').onclick=()=>{
+    const f=$('#imgFile').files[0]; if(!f) return toast('请选择镜像文件');
+    const fd=new FormData(); fd.append('file',f);
+    const bar=$('#upBar'); bar.style.display='block';
+    const xhr=new XMLHttpRequest(); xhr.open('POST','/upload-image');
+    xhr.upload.onprogress=e=>{ if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100); bar.firstElementChild.style.width=p+'%'; $('#upStatus').textContent=`上传中 ${p}%（${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}）`} };
+    xhr.onload=()=>{ let j={};try{j=JSON.parse(xhr.responseText)}catch(e){}
+      if(xhr.status===200 && j.code==='000000'){ toast('上传成功：'+f.name); renderImages() }
+      else { toast('上传失败：'+(j.message||('HTTP '+xhr.status))); $('#upStatus').textContent='上传失败' }
+    };
+    xhr.onerror=()=>{toast('上传失败：网络错误');$('#upStatus').textContent='上传失败'};
+    xhr.send(fd);
+  };
+  $('#view').onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    try{
+      if(b.dataset.del){ if(!confirm('确定删除 '+b.dataset.del+'？'))return; await api('/api/image/delete',{method:'POST',body:{paths:[b.dataset.del]}}); toast('已删除'); renderImages() }
+      else if(b.dataset.tcancel){ await api('/api/image/task/cancel',{method:'POST',body:{taskId:b.dataset.tcancel}}); toast('已取消'); renderImages() }
+      else if(b.dataset.tretry){ await api('/api/image/task/retry',{method:'POST',body:{taskId:b.dataset.tretry}}); toast('已重试'); renderImages() }
+      else if(b.dataset.tdel){ await api('/api/image/task/delete',{method:'POST',body:{taskId:b.dataset.tdel}}); toast('已删除'); renderImages() }
+    }catch(err){toast(err.message)}
+  };
+}
+
+/* ---------- 计划策略 ---------- */
+async function renderPolicies(){
+  const d=await api('/api/device-policies');
+  const items=(d.policies||[]).map(x=>`<tr><td class="mono">${esc(x.taskId)}</td><td class="mono" style="white-space:pre-wrap">${esc(JSON.stringify(x.payload))}</td><td>${fmtTime(x.createTime)}</td><td><button class="danger" data-pdel="${esc(x.taskId)}">删除</button></td></tr>`).join('');
+  $('#view').innerHTML=`
+  <div class="panel"><h3>新建计划任务</h3>
+    <div class="row"><input id="pTaskId" class="grow" placeholder="任务 ID（可留空自动生成）"></div>
+    <div class="row"><textarea id="pPayload" rows="4" class="mono" placeholder='策略 JSON，例如 {"name":"开机策略","action":"reboot","at":"08:00"}'>{}</textarea></div>
+    <div class="row"><button class="primary" id="pSave">保存策略</button></div>
+  </div>
+  <div class="panel"><h3>已有计划任务</h3>
+    <table><thead><tr><th>任务 ID</th><th>策略内容</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${items||'<tr><td colspan="4" class="empty">暂无计划任务</td></tr>'}</tbody></table>
+  </div>`;
+  $('#pSave').onclick=async()=>{
+    let payload={}; try{payload=JSON.parse($('#pPayload').value||'{}')}catch(e){return toast('策略 JSON 格式无效')}
+    try{ await api('/api/local-device-policies',{method:'POST',body:{taskId:$('#pTaskId').value.trim(),payload}}); toast('策略已保存'); renderPolicies() }catch(err){toast(err.message)}
+  };
+  $('#view').onclick=async e=>{
+    const b=e.target.closest('button[data-pdel]');if(!b)return;
+    try{ await api('/api/local-device-policy/delete',{method:'POST',body:{taskId:b.dataset.pdel}}); toast('策略已删除'); renderPolicies() }catch(err){toast(err.message)}
+  };
+}
+
+/* ---------- 网络服务 ---------- */
+async function renderNetwork(){
+  const [ips,spd]=await Promise.all([api('/api/ips'),api('/api/network-interfaces-speed').catch(()=>({interfaces:[]}))]);
+  const ipRows=(ips.ips||[]).map(x=>`<tr><td>${esc(x.interface)}</td><td class="mono">${esc(x.ip)}</td><td class="mono">${esc(x.mac)}</td><td class="mono">${esc(x.cidr)}</td></tr>`).join('');
+  const localIP=(ips.ips||[])[0]?.ip||'192.168.1.1';
+  $('#view').innerHTML=`
+  <div class="panel"><h3>本机网络接口</h3>
+    <table><thead><tr><th>接口</th><th>IPv4</th><th>MAC</th><th>CIDR</th></tr></thead><tbody>${ipRows||'<tr><td colspan="4" class="empty">无接口信息</td></tr>'}</tbody></table>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h3>PXE 引导服务</h3>
+      <div class="row"><input id="pxeStart" placeholder="地址池起始 IP" value="192.168.1.100" class="grow"><input id="pxeEnd" placeholder="地址池结束 IP" value="192.168.1.200" class="grow"></div>
+      <div class="row"><input id="pxeGw" placeholder="网关" value="${esc(localIP)}" class="grow"><input id="pxeBoot" placeholder="引导文件" value="grubx64.efi" class="grow"></div>
+      <div class="row"><button class="primary" id="pxeGo">启动 PXE（TFTP+HTTP+DHCP）</button><button id="pxeStop">停止 PXE</button></div>
+      <pre class="out" id="pxeOut" style="display:none"></pre>
+    </div>
+    <div class="panel"><h3>DHCP 服务</h3>
+      <div class="row"><input id="dhcpStart" placeholder="起始 IP" value="192.168.1.100" class="grow"><input id="dhcpEnd" placeholder="结束 IP" value="192.168.1.200" class="grow"></div>
+      <div class="row"><input id="dhcpGw" placeholder="网关" value="${esc(localIP)}" class="grow"><input id="dhcpMask" placeholder="子网掩码" value="255.255.255.0" class="grow"></div>
+      <div class="row"><input id="dhcpDns" placeholder="DNS（逗号分隔）" value="223.5.5.5" class="grow"></div>
+      <div class="row"><button class="primary" id="dhcpGo">启动 DHCP</button><button id="dhcpStop">停止 DHCP</button></div>
+      <pre class="out" id="dhcpOut" style="display:none"></pre>
+    </div>
+  </div>`;
+  const show=(el,r)=>{const o=$(el);o.style.display='block';o.textContent=JSON.stringify(r,null,2)};
+  $('#pxeGo').onclick=async()=>{try{const r=await api('/api/pxe/start',{method:'POST',body:{ipStart:$('#pxeStart').value.trim(),ipEnd:$('#pxeEnd').value.trim(),gateway:$('#pxeGw').value.trim(),bootFile:$('#pxeBoot').value.trim()}});show('#pxeOut',r);toast('PXE 服务已启动')}catch(e){toast(e.message)}};
+  $('#pxeStop').onclick=async()=>{try{const r=await api('/api/pxe/stop',{method:'POST',body:{}});show('#pxeOut',r);toast('PXE 服务已停止')}catch(e){toast(e.message)}};
+  $('#dhcpGo').onclick=async()=>{try{const r=await api('/api/dhcp/start',{method:'POST',body:{ipRange:[$('#dhcpStart').value.trim(),$('#dhcpEnd').value.trim()],gateway:$('#dhcpGw').value.trim(),subnetMask:$('#dhcpMask').value.trim(),dns:$('#dhcpDns').value.trim(),localIp:'${esc(localIP)}'}});show('#dhcpOut',r);toast('DHCP 服务已启动')}catch(e){toast(e.message)}};
+  $('#dhcpStop').onclick=async()=>{try{const r=await api('/api/dhcp/end',{method:'POST',body:{}});show('#dhcpOut',r);toast('DHCP 服务已停止')}catch(e){toast(e.message)}};
+}
+
+/* ---------- 用户与角色 ---------- */
+async function renderUsers(){
+  const [u,r]=await Promise.all([api('/api/remote-user/list'),api('/api/role/list')]);
+  const roles=r.roles||[];
+  const roleOpts=(sel)=>roles.map(x=>`<option value="${x.id}" ${Number(x.id)===Number(sel)?'selected':''}>${esc(x.name)}</option>`).join('');
+  const rows=(u.users||[]).map(x=>`<tr>
+    <td><b>${esc(x.name)}</b></td><td>${esc(x.displayName||'-')}</td>
+    <td><select data-urole="${x.id}" style="width:auto">${roleOpts(x.roleId)}</select></td>
+    <td><div class="ops"><button data-upw="${x.id}">改密码</button><button class="danger" data-udel="${x.id}">删除</button></div></td></tr>`).join('');
+  $('#view').innerHTML=`
+  <div class="grid2">
+    <div class="panel"><h3>用户列表</h3>
+      <div style="overflow:auto"><table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>操作</th></tr></thead><tbody id="userRows">${rows||'<tr><td colspan="4" class="empty">暂无用户</td></tr>'}</tbody></table></div>
+    </div>
+    <div>
+      <div class="panel"><h3>新增用户</h3>
+        <div class="row"><input id="nuName" placeholder="用户名" class="grow"><input id="nuDisplay" placeholder="显示名" class="grow"></div>
+        <div class="row"><input id="nuPass" type="password" placeholder="初始密码" class="grow"><select id="nuRole" style="width:auto">${roleOpts(0)}</select></div>
+        <div class="row"><button class="primary" id="addUser">添加用户</button></div>
+      </div>
+      <div class="panel"><h3>角色</h3>
+        <ul class="list">${roles.map(x=>`<li><span class="t"><b>${esc(x.name)}</b><div class="s">${esc(x.description||x.roleId)}</div></span><span class="muted">${(x.permissions||[]).length} 项权限</span></li>`).join('')||'<li class="empty">暂无角色</li>'}</ul>
+      </div>
+    </div>
+  </div>`;
+  $('#addUser').onclick=async()=>{
+    const name=$('#nuName').value.trim(), password=$('#nuPass').value;
+    if(!name||!password)return toast('请输入用户名和密码');
+    try{ await api('/api/remote-user/add',{method:'POST',body:{name,username:name,password,displayName:$('#nuDisplay').value.trim()||name,roleId:Number($('#nuRole').value)}}); toast('用户已添加'); renderUsers() }catch(e){toast(e.message)}
+  };
+  $('#userRows').onchange=async e=>{
+    const s=e.target.closest('select[data-urole]'); if(!s)return;
+    try{ await api('/api/remote-user/update',{method:'POST',body:{id:Number(s.dataset.urole),roleId:Number(s.value)}}); toast('角色已更新') }catch(err){toast(err.message)}
+  };
+  $('#userRows').onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    try{
+      if(b.dataset.upw){ const pw=prompt('请输入新密码'); if(!pw)return; await api('/api/remote-user/update',{method:'POST',body:{id:Number(b.dataset.upw),password:pw}}); toast('密码已修改') }
+      else if(b.dataset.udel){ if(!confirm('确定删除该用户？'))return; await api('/api/remote-user/delete',{method:'POST',body:{id:Number(b.dataset.udel)}}); toast('用户已删除'); renderUsers() }
+    }catch(err){toast(err.message)}
+  };
+}
+
+/* ---------- 审计日志 ---------- */
+async function renderAudit(){
+  const d=await api('/api/audit-logs?limit=200');
+  const rows=(d.logs||[]).map(x=>`<tr><td class="mono">${fmtTime(x.createTime)}</td><td>${esc(x.module)}</td><td>${esc(x.action)}</td><td>${esc(x.operator)}</td><td>${esc(x.detail)}</td><td><span class="badge ${x.status==='success'?'ok':'warn'}">${esc(x.status||'-')}</span></td></tr>`).join('');
+  $('#view').innerHTML=`<div class="panel"><h3>最近 200 条操作审计</h3>
+    <div style="overflow:auto"><table><thead><tr><th>时间</th><th>模块</th><th>动作</th><th>操作人</th><th>详情</th><th>结果</th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="empty">暂无日志</td></tr>'}</tbody></table></div></div>`;
+}
+
+/* ---------- 系统设置 ---------- */
+async function renderSettings(){
+  const [c,v,info,disks,dir]=await Promise.all([
+    api('/api/config'), api('/api/version'), api('/api/local-device-info',{method:'POST',body:{}}),
+    api('/api/disks').catch(()=>({disks:[]})), api('/api/dir')
+  ]);
+  const diskRows=(disks.disks||[]).map(x=>`<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.mount)}</td><td>${fmtBytes(x.total)}</td><td>${fmtBytes(x.free)}</td></tr>`).join('');
+  $('#view').innerHTML=`
+  <div class="grid2">
+    <div class="panel"><h3>服务端配置</h3>
+      <div class="row"><label style="min-width:120px" class="muted">镜像数据目录</label><input id="cfImageDir" value="${esc(c.imageDataDir||'')}"></div>
+      <div class="row"><label style="min-width:120px" class="muted">传输方式</label><input id="cfTransfer" value="${esc(c.transferType||'')}"></div>
+      <div class="row"><label style="min-width:120px" class="muted">镜像传输方式</label><input id="cfImageTransfer" value="${esc(c.imageTransferType||'')}"></div>
+      <div class="row"><label style="min-width:120px" class="muted">服务端口</label><input id="cfPort" type="number" value="${esc(c.port||33633)}"></div>
+      <div class="row"><label style="min-width:120px" class="muted">PIN 码</label><input id="cfPin" value="${esc(c.pinNumber||'')}"></div>
+      <div class="row"><label class="check"><input id="cfAllowPin" type="checkbox" ${c.allowPIN?'checked':''}> 允许 PIN 登录</label><label class="check"><input id="cfAllowWeb" type="checkbox" ${c.allowWeb?'checked':''}> 启用 Web 访问</label></div>
+      <div class="row"><button class="primary" id="cfSave">保存配置</button><span class="muted">${c.hostedMode?'托管模式':'单机模式'}</span></div>
+    </div>
+    <div class="panel"><h3>升级服务</h3>
+      <div class="row"><span class="muted">地址</span><span class="mono">${esc(c.upgraderUrl||'-')}</span></div>
+      <div class="row"><span class="muted">镜像服务</span><span class="mono">${esc(c.imageServiceUrl||'-')}</span></div>
+      <div class="row"><button id="upgVer">查询升级服务版本</button><button class="primary" id="upgToken">签发升级令牌</button></div>
+      <pre class="out" id="upgOut" style="display:none"></pre>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h3>本机信息</h3>
+      <dl class="kv">
+        <dt>版本</dt><dd>${esc(v.version)}</dd>
+        <dt>主机名</dt><dd>${esc(info.hostname||'-')}</dd>
+        <dt>CPU</dt><dd>${esc(info.cpuModel||'-')}</dd>
+        <dt>SN</dt><dd class="mono">${esc(info.sn||'-')}</dd>
+        <dt>主板</dt><dd>${esc([info.boardVendor,info.boardModel].filter(Boolean).join(' ')||'-')}</dd>
+        <dt>MAC</dt><dd class="mono">${esc((info.macAddresses||[]).join(', ')||'-')}</dd>
+        <dt>IP</dt><dd class="mono">${esc((info.ips||[]).join(', ')||'-')}</dd>
+        <dt>数据目录</dt><dd class="mono">${esc(dir.dataDir||'-')}</dd>
+        <dt>日志目录</dt><dd class="mono">${esc(dir.logDir||'-')}</dd>
+      </dl>
+    </div>
+    <div class="panel"><h3>磁盘使用</h3>
+      <table><thead><tr><th>用途</th><th>挂载点</th><th>总量</th><th>可用</th></tr></thead><tbody>${diskRows||'<tr><td colspan="4" class="empty">暂无磁盘信息</td></tr>'}</tbody></table>
+    </div>
+  </div>`;
+  $('#cfSave').onclick=async()=>{
+    try{
+      await api('/api/config',{method:'POST',body:{imageDataDir:$('#cfImageDir').value.trim(),transferType:$('#cfTransfer').value.trim(),imageTransferType:$('#cfImageTransfer').value.trim(),port:Number($('#cfPort').value||33633),pinNumber:$('#cfPin').value.trim(),allowPIN:$('#cfAllowPin').checked,allowWeb:$('#cfAllowWeb').checked}});
+      toast('配置已保存'); renderSettings();
+    }catch(e){toast(e.message)}
+  };
+  const out=$('#upgOut'); const show=r=>{out.style.display='block';out.textContent=JSON.stringify(r,null,2)};
+  $('#upgVer').onclick=async()=>{try{show(await api('/api/upgrader/version'))}catch(e){toast(e.message)}};
+  $('#upgToken').onclick=async()=>{try{show(await api('/api/upgrader/token',{method:'POST',body:{}}));toast('令牌已签发')}catch(e){toast(e.message)}};
+}
+
+/* ---------- 初始化向导（安装/部署界面） ---------- */
+let wizStep=0;
+async function openWizard(){
+  wizStep=0; $('#wizard').classList.add('show'); await renderWizard();
+}
+async function renderWizard(){
+  const steps=['欢迎','管理员密码','完成'];
+  $('#wsteps').innerHTML=steps.map((s,i)=>`<span class="wstep ${i===wizStep?'active':(i<wizStep?'done':'')}"><b>${i+1}</b>${esc(s)}</span>`).join('');
+  const body=$('#wbody'), acts=$('#wactions');
+  if(wizStep===0){
+    const [v,ips,disks]=await Promise.all([api('/api/version').catch(()=>({})),api('/api/ips').catch(()=>({ips:[]})),api('/api/disks').catch(()=>({disks:[]}))]);
+    body.innerHTML=`<div class="welcome"><span class="logo">M</span><div><h3 style="margin:0">欢迎使用 MisakaOS 控制台</h3><div class="muted">首次初始化向导，两步完成后进入管理界面</div></div></div>
+      <dl class="kv">
+        <dt>系统版本</dt><dd>${esc(v.version||'-')}</dd>
+        <dt>本机 IP</dt><dd class="mono">${esc((ips.ips||[]).map(x=>x.ip).join(', ')||'-')}</dd>
+        <dt>数据磁盘</dt><dd>${(disks.disks||[]).map(x=>esc(x.mount)+'（'+fmtBytes(x.total)+'，可用 '+fmtBytes(x.free)+'）').join('；')||'-'}</dd>
+        <dt>授权</dt><dd>全部功能免费开放，无需激活码</dd>
+      </dl>`;
+    acts.innerHTML=`<button class="ghost" id="wSkip">跳过向导</button><button class="primary" id="wNext">开始初始化</button>`;
+  }else if(wizStep===1){
+    body.innerHTML=`<h3>设置管理员密码</h3><p class="muted" style="margin:0 0 12px">用于登录控制台（用户名 ${esc(me.name)}）。建议使用 8 位以上字母与数字组合。</p>
+      <div class="field"><label>新密码</label><input id="wPw1" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>确认新密码</label><input id="wPw2" type="password" autocomplete="new-password"></div>
+      <div class="err" id="wErr"></div>`;
+    acts.innerHTML=`<button id="wBack">上一步</button><button class="primary" id="wSavePw">保存并继续</button>`;
+  }else{
+    body.innerHTML=`<h3>初始化完成</h3><p class="muted" style="margin:0 0 8px">现在可以开始管理终端、镜像与网络服务。</p>
+      <ul class="list">
+        <li><span class="t">终端管理</span><span class="muted">设备发现、远程重启/还原、分组</span></li>
+        <li><span class="t">镜像管理</span><span class="muted">上传镜像、同传下发、任务跟踪</span></li>
+        <li><span class="t">网络服务</span><span class="muted">PXE 引导与 DHCP 地址池</span></li>
+      </ul>`;
+    acts.innerHTML=`<button class="primary" id="wDone">进入控制台</button>`;
+  }
+  const skip=async()=>{ try{await api('/api/user-preference/set',{method:'POST',body:{key:'setupDone',value:'1'}})}catch(e){} $('#wizard').classList.remove('show') };
+  const next=()=>{wizStep++;renderWizard()};
+  const back=()=>{wizStep--;renderWizard()};
+  const el=id=>$('#'+id);
+  if(el('wSkip')) el('wSkip').onclick=skip;
+  if(el('wNext')) el('wNext').onclick=next;
+  if(el('wBack')) el('wBack').onclick=back;
+  if(el('wDone')) el('wDone').onclick=async()=>{ await skip(); toast('初始化完成'); render() };
+  if(el('wSavePw')) el('wSavePw').onclick=async()=>{
+    const a=$('#wPw1').value,b=$('#wPw2').value,err=$('#wErr');
+    err.textContent='';
+    if(!a){err.textContent='请输入新密码';return}
+    if(a!==b){err.textContent='两次输入的密码不一致';return}
+    try{ await api('/api/remote-user/update',{method:'POST',body:{id:me.id,password:a}}); toast('管理员密码已更新'); next() }catch(e){ err.textContent=e.message }
+  };
+}
+
+/* 启动 */
+(async()=>{
+  try{ await boot() }catch(e){ showLogin() }
+})();
 </script>
 </body>
 </html>

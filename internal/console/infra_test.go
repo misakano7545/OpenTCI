@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -295,5 +296,54 @@ func TestConsoleDeviceSignalPool(t *testing.T) {
 	first := dataOf(m)["results"].([]any)[0].(map[string]any)
 	if first["success"] != false {
 		t.Fatalf("unknown device result = %v", first)
+	}
+}
+
+func TestConsoleDeviceShortcutDispatch(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			var req map[string]any
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			mu.Lock()
+			seen = append(seen, req["method"].(string))
+			mu.Unlock()
+			_ = conn.WriteJSON(map[string]any{"id": req["id"], "code": 0, "message": "ok", "result": map[string]any{"done": true}})
+		}
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	t.Setenv("OTCI_DEVICE_SIGNAL_PORT", port)
+	_, c := newTestServer(t)
+	if code, m := c.do("POST", "/device/register", map[string]any{"mac": "AA:BB:CC:DD:EE:88", "ip": "127.0.0.1", "name": "终端-直连", "online": true}, nil); code != 200 {
+		t.Fatalf("register: %d %v", code, m)
+	}
+	code, m := c.do("POST", "/api/device/net-refresh", map[string]any{"mac": "AA:BB:CC:DD:EE:88"}, nil)
+	if code != 200 || dataOf(m)["delivered"] != true || dataOf(m)["success"] != true {
+		t.Fatalf("net-refresh: %d %v", code, m)
+	}
+	code, m = c.do("POST", "/api/device/clear-tci-recyclebin", map[string]any{"mac": "AA:BB:CC:DD:EE:88"}, nil)
+	if code != 200 || dataOf(m)["delivered"] != true {
+		t.Fatalf("clear-recyclebin: %d %v", code, m)
+	}
+	code, m = c.do("POST", "/api/devices/command", map[string]any{"mac": "AA:BB:CC:DD:EE:88", "command": map[string]any{"type": "shutdown"}}, nil)
+	results, _ := dataOf(m)["results"].([]any)
+	if code != 200 || len(results) != 1 || results[0].(map[string]any)["delivered"] != true {
+		t.Fatalf("top-level command: %d %v", code, m)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"method.device.net.refresh", "method.device.clear.tci.recyclebin", "method.device.shutdown"}
+	if strings.Join(seen, ",") != strings.Join(want, ",") {
+		t.Fatalf("methods seen = %v, want %v", seen, want)
 	}
 }

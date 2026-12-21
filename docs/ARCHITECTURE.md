@@ -35,7 +35,8 @@
 - 鉴权：登录后写 `otci-token` Cookie（24h 滑动过期），支持 `token` 请求头；`/api/*` 默认要求登录，`/api/runmode`、`/open/*`、`/device/register` 等保持公开。
 - 指令签名：`POST /api/devices/command` 可选校验 `sign = MD5hex(method + "&" + compactJSON(params) + "&" + timestamp + "&pcdm")`（params 紧凑排序、空/非法→`{}`），时间窗 ±180 秒；与终端 `super_connect` 请求签名同一算法。
 - 镜像任务：内存任务池（distribute / local-distribute / upload-to-server / clone），进度事件经 `/sse` 推送；hosted 模式下按配置转发到 `otci-imgservice`。
-- Web UI：内嵌静态前端（`internal/console/web/index.html`），含登录、数据概览、终端、分组、镜像、用户、设置页面。
+- Web UI：内嵌静态前端（`internal/console/web/index.html`）——密码登录界面、首次初始化向导（写入用户偏好 `setupDone`）、侧栏管理界面（概览、终端管理、分组管理、镜像管理、计划策略、网络服务、用户与角色、审计日志、系统设置），页面数据全部来自真实 API；`/console` 直达管理界面。
+- 内置安装页面：Live 启动（无 `/etc/otci/installed`）时 `GET /` 返回 `internal/console/web/install.html`，通过 `GET /install/api/disks`（读 `/sys/block`）、`POST /install/api/start`（`otci-install --yes <disk>`，异步捕获输出）、`GET /install/api/status`、`POST /install/api/reboot` 完成选盘→确认→进度→重启；这组 `/install/api/*` 特殊路径不在 193 条业务路由表内，未安装时无需登录，已安装返回 409。
 - 系统集成：PXE/DHCP/FRP/云端 SSE 等以状态与配置文件方式编排（`<dataDir>/pxe/runtime-context.json`、`<dataDir>/dhcp-config.json`），Websockify 为真实 WebSocket→TCP 代理；镜像编辑分享写入 `image_edit_shares` 表；日志导出生成本地 ZIP。
 
 ## 3. 镜像服务 `otci-imgservice`

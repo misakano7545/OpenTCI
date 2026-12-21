@@ -31,8 +31,8 @@ if otci-guesttool efivar set OtciProbe 1 2>/dev/null; then
 else
     echo "OVMF rejected new var (expected EINVAL); writing to diskvar block"
     dd if=/dev/zero of=/tmp/diskvar.img bs=1024 count=600 2>/dev/null
-    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar set BootGuestOSStatus 1
-    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar get BootGuestOSStatus | grep -q '"value": "1"'
+    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar set OtciProbe 1
+    OTCI_GT_DISKVAR_DEV=/tmp/diskvar.img otci-guesttool efivar get OtciProbe | grep -q '"value": "1"'
     echo "DISKVAR-FALLBACK-OK"
 fi
 echo "== multicast IGMP selftest"

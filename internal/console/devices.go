@@ -373,9 +373,12 @@ func (s *Server) hDevicesCommand(w http.ResponseWriter, r *http.Request, c *Ctx)
 		common.Fail(w, http.StatusBadRequest, "400001", errors.New("command.type 必填"))
 		return
 	}
-	params := cmd["params"]
+	params, _ := cmd["params"].(map[string]any)
 	if params == nil {
-		params = c.JSON["params"]
+		params, _ = c.JSON["params"].(map[string]any)
+	}
+	if params == nil {
+		params = map[string]any{}
 	}
 	if sign := common.Str(c.JSON, "sign"); sign != "" && ts != 0 {
 		if !common.VerifySign(s.cfg.SignKey, ctype, params, ts, sign) {
@@ -394,7 +397,20 @@ func (s *Server) hDevicesCommand(w http.ResponseWriter, r *http.Request, c *Ctx)
 			}
 		}
 	}
+	if len(targets) == 0 { // single device at the top level
+		if mac, ip := common.Str(c.JSON, "mac"), common.Str(c.JSON, "ip"); mac != "" || ip != "" {
+			targets = append(targets, map[string]any{"mac": mac, "ip": ip})
+		}
+	}
+	results := s.dispatchDeviceCommand(r, c, ctype, params, targets)
+	common.OK(w, map[string]any{"results": results, "total": len(results), "type": ctype})
+}
+
+// dispatchDeviceCommand sends one console command type to each target through
+// its persistent signal WebSocket and returns per-device results.
+func (s *Server) dispatchDeviceCommand(r *http.Request, c *Ctx, ctype string, params map[string]any, targets []map[string]any) []map[string]any {
 	results := []map[string]any{}
+	method := deviceMethodFor(ctype)
 	all, _ := s.queryDevices("")
 	for _, t := range targets {
 		mac := normalizeMAC(common.Str(t, "mac"))
@@ -407,51 +423,39 @@ func (s *Server) hDevicesCommand(w http.ResponseWriter, r *http.Request, c *Ctx)
 			}
 		}
 		if found == nil {
-			results = append(results, map[string]any{"mac": mac, "ip": ip, "success": false, "message": "设备不存在"})
+			results = append(results, map[string]any{"mac": mac, "ip": ip, "success": false, "delivered": false, "message": "设备不存在"})
 			continue
 		}
-		taskID := common.RandomID(8)
-		method := deviceMethodFor(ctype)
-		entry := map[string]any{"mac": found.MAC, "ip": found.IP, "success": true, "taskId": taskID, "method": method}
+		entry := map[string]any{"mac": found.MAC, "ip": found.IP, "success": false, "delivered": false, "taskId": common.RandomID(8), "method": method}
 		switch {
 		case ctype == "wakeup":
-			sendWOL(found.MAC)
-			entry["delivered"] = true
-		case method != "" && found.IP != "":
-			p, _ := params.(map[string]any)
-			if p == nil {
-				p = map[string]any{}
+			if sendWOL(found.MAC) {
+				entry["success"], entry["delivered"] = true, true
+			} else {
+				entry["message"] = "唤醒包发送失败"
 			}
-			rep, err := s.devices.get(s.signalAddr(found.IP)).call(r.Context(), method, p, s.cfg.SignKey)
+		case method != "" && found.IP != "":
+			rep, err := s.devices.get(s.signalAddr(found.IP)).call(r.Context(), method, params, s.cfg.SignKey)
 			if err != nil {
-				entry["success"] = false
-				entry["delivered"] = false
 				entry["message"] = err.Error()
 			} else {
-				entry["delivered"] = true
-				entry["result"] = rep.Result
+				entry["success"], entry["delivered"], entry["result"] = true, true, rep.Result
 			}
 		case method == "":
-			entry["delivered"] = false
 			entry["message"] = "无可用终端方法"
 		default:
-			entry["delivered"] = false
 			entry["message"] = "设备缺少 IP"
 		}
-		status := "success"
-		if delivered, _ := entry["delivered"].(bool); !delivered {
-			status = "failed"
+		status := "failed"
+		if ok, _ := entry["success"].(bool); ok {
+			status = "success"
 		}
-		s.writeAudit(c, "command", ctype, fmt.Sprintf("向 %s 下发 %s", found.MAC, ctype), status)
+		if c != nil {
+			s.writeAudit(c, "command", ctype, fmt.Sprintf("向 %s 下发 %s", found.MAC, ctype), status)
+		}
 		results = append(results, entry)
 	}
-	if len(targets) == 0 {
-		// Allow a single device shape at the top level.
-		if mac := normalizeMAC(common.FirstNonEmpty(common.Str(c.JSON, "mac"), common.Str(c.JSON, "deviceId"))); mac != "" {
-			results = append(results, map[string]any{"mac": mac, "success": true, "taskId": common.RandomID(8)})
-		}
-	}
-	common.OK(w, map[string]any{"results": results, "total": len(results), "type": ctype})
+	return results
 }
 
 func (s *Server) hCheckLongTask(w http.ResponseWriter, r *http.Request, c *Ctx) {
@@ -484,8 +488,7 @@ func (s *Server) hVirtualDiskList(w http.ResponseWriter, r *http.Request, c *Ctx
 }
 
 func (s *Server) hClearRecyclebin(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	s.writeAudit(c, "terminal", "clear-recyclebin", fmt.Sprintf("清理回收站 %v", c.JSON["mac"]), "success")
-	common.OK(w, map[string]any{"success": true})
+	s.deviceShortcut(w, r, c, "method.device.clear.tci.recyclebin")
 }
 
 func (s *Server) hDeviceOperationInfo(w http.ResponseWriter, r *http.Request, c *Ctx) {
@@ -515,8 +518,19 @@ func (s *Server) hDeviceOperationInfo(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) hNetRefresh(w http.ResponseWriter, r *http.Request, c *Ctx) {
-	s.writeAudit(c, "terminal", "net-refresh", fmt.Sprintf("刷新网络 %v", c.JSON["mac"]), "success")
-	common.OK(w, map[string]any{"success": true})
+	s.deviceShortcut(w, r, c, "method.device.net.refresh")
+}
+
+// deviceShortcut runs a single terminal method for one device given by mac/ip
+// and returns that device's reply directly.
+func (s *Server) deviceShortcut(w http.ResponseWriter, r *http.Request, c *Ctx, method string) {
+	target := map[string]any{"mac": common.Str(c.JSON, "mac"), "ip": common.Str(c.JSON, "ip")}
+	res := s.dispatchDeviceCommand(r, c, method, map[string]any{}, []map[string]any{target})
+	entry := map[string]any{"success": false, "delivered": false, "message": "缺少设备标识"}
+	if len(res) > 0 {
+		entry = res[0]
+	}
+	common.OK(w, entry)
 }
 
 func (s *Server) hPoliciesList(w http.ResponseWriter, r *http.Request, c *Ctx) {

@@ -192,6 +192,8 @@ type Server struct {
 
 	httpClient *http.Client
 	devices    *devicePool
+
+	install installState
 }
 
 type celinkState struct {
@@ -314,6 +316,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, statusOf(w), time.Since(start).Round(time.Millisecond))
 	}()
 
+	// Live-ISO installer page and its API (no login; only before install).
+	if s.tryInstall(w, r) {
+		return
+	}
 	// Web and WebSocket special paths.
 	if strings.HasPrefix(r.URL.Path, "/websockify") && s.tryWebsockify(w, r) {
 		return
@@ -321,7 +327,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/rvnc/websockify" && s.tryWebsockify(w, r) {
 		return
 	}
-	if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/assets/") || r.URL.Path == "/favicon.ico" {
+	if r.URL.Path == "/" || r.URL.Path == "/console" || strings.HasPrefix(r.URL.Path, "/assets/") || r.URL.Path == "/favicon.ico" {
 		s.serveWeb(w, r)
 		return
 	}

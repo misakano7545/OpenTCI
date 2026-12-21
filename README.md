@@ -8,7 +8,7 @@ OpenTCI 是一套面向机房 / 教室云桌面的 TCI（Transparent Computing I
 
 | 交付物 | 可执行文件 | 默认端口 | 职责 |
 |---|---|---|---|
-| 控制台 | `otci-console` | HTTP 33633 | 设备/分组/镜像/任务/用户/策略/审计/看板与 Web UI，共 193 条 API 路由 |
+| 控制台 | `otci-console` | HTTP 33633 | 设备/分组/镜像/任务/用户/策略/审计/看板与图形界面（登录/初始化向导/管理界面/安装界面），共 193 条 API 路由 |
 | GuestTool | `otci-guesttool` | 信令 WS 12377、本地 API 39601、Ability 39602 | 终端侧代理：硬件/镜像枚举、还原/切换镜像、文件传输、软件活动采集 |
 | 服务器系统 | `opentci-server-2.6.1-x86_64.iso` | 33633 / 60088 / 60180 | Alpine Live ISO，OpenRC 启动控制台、镜像服务、升级服务、配网工具 |
 | 客户端（云桌面）系统 | `opentci-desktop-2.6.1-x86_64.iso` | 12377 / 39601 / 39602 | Alpine Live ISO，启动 GuestTool、X11 桌面组件与引导模式解析 |
@@ -205,7 +205,9 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 - **UEFI 直启 QCOW2**：`OTCIBOOT.EFI`（`build/uefi/`）由固件启动，内置 QCOW2（含差分 backing）与 FAT16/32 读取器，直接从 Guest 镜像加载 `\EFI\BOOT\BOOTX64.EFI`；`Test UEFI QCOW2 Boot` 工作流在 OVMF 中实际验证。
 - **真机验证工作流**：`Test VM (QEMU/OVMF)` 在 QEMU+OVMF 中启动服务器/云桌面 ISO，实测控制台、`otci-tci` 镜像管理、k3s 启动/镜像导入/重启、`efivarfs` 读写、组播自测与 kexec 切换。
 - **协议跟进**：请求签名改用 `MD5(method&params&ts&pcdm)`；GuestTool 新增 `/super_connect`（AES-256-ECB + base64 + 签名应答）、`12376/signal` 本地 UI 信封（回复 `code:"000000"`，`method.imageImport.*`、`method.image.load`、`method.sysInfo`、`method.restoreMode.get`、`method.system.*`、`method.property.config.*`、`PCActive.GetIsActive`（恒为已激活，无激活门控）与 `method.imageImport.progress` 进度推送）、`12378` 磁盘镜像 HTTP 目录、`diskvar` 磁盘变量块（LBA 999）；`otci-guesttool diskvar` 可读写。
-- **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。
+- **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。`/api/device/net-refresh` 与 `/api/device/clear-tci-recyclebin` 也走同一连接真实下发 `method.device.net.refresh` / `method.device.clear.tci.recyclebin`。
+- **控制台图形界面**：`internal/console/web/index.html` 为密码登录页 + 首次初始化向导（系统概述 → 设置管理员密码 → 完成，写入用户偏好 `setupDone`）+ 管理界面（概览/终端/分组/镜像/计划策略/网络服务/用户与角色/审计/系统设置，全部对接真实 API）。`/console` 也可直达管理界面。
+- **安装界面（Live ISO）**：未检测到 `/etc/otci/installed` 时控制台 `GET /` 返回安装向导 `internal/console/web/install.html`：从 `/sys/block` 列出整盘 → 确认清空提示 → 调用 `otci-install --yes /dev/sdX` 异步执行并轮询 `/install/api/status` 实时日志 → 完成后 `/install/api/reboot` 重启；接口 `/install/api/{disks,status,start,reboot}` 位于路由表之外、无需登录，安装完成后返回 409。
 
 ## 安全说明
 

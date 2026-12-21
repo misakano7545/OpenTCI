@@ -47,16 +47,23 @@
 | 启动差分还原的真实分区布局 | 删除数据盘顶层差分文件；不做分区扩容/镜像写回 | 真机分区脚本（qemu-img/nbd 写回）仍属部署定制 |
 
 
-## 4. 未在本机验证的部分
+## 4. 未在本机验证 / 受限的部分
 
-> 以下各项已在 GitHub Actions 的真实 VM/固件环境跑通（Test VM run 50696023115，commit 1805c4c）：服务器镜像与云桌面镜像在 ubuntu-24.04 runner 直接 chroot 构建；QEMU+OVMF 虚拟机内服务器系统（控制台健康检查、efivarfs、`otci-tci` 镜像创建/差分、k3s 启动/镜像导入/重启）、云桌面系统（efivarfs 写读、组播自测、kexec 输出 `KEXEC-OK`）、多网卡 DHCP（netns+veth，`DHCP-MULTINIC-OK`）、升级服务对真实 k3s 的升级/回滚（`UPGRADER-K3S-OK`）、OVMF 拒绝新变量时回退 diskvar 块（`DISKVAR-FALLBACK-OK`）、VNC 画面输出（RFB 抓帧 `screen=1280x800 … distinct_colors=2`）、`OTCIBOOT.EFI` 从 QCOW2（含差分 backing）链式加载（Test UEFI QCOW2 Boot）。
+已完成并有实测证据的部分：
 
-仍无法在本机/CI 覆盖的部分：
+- 服务器 / 云桌面镜像在 ubuntu-24.04 runner 上直接 chroot 构建（无 Docker）；`Test VM (QEMU/OVMF)` 在真实 QEMU 中验证控制台健康、`otci-tci` 镜像创建/差分、k3s 启动/镜像导入/重启、`efivarfs` 写入、组播自测、`KEXEC-OK`、多网卡 DHCP（`DHCP-MULTINIC-OK`）、升级服务真实 k3s 升级/回滚（`UPGRADER-K3S-OK`）、VNC 抓帧（`screen=1280x800`）以及 OVMF 新变量 `EINVAL` 回退 diskvar（`DISKVAR-FALLBACK-OK`）。
+- `Test UEFI QCOW2 Boot` 验证 `OTCIBOOT.EFI` 从 QCOW2（含差分 backing）读取并链式加载 Guest EFI。
+- 控制台图形界面（登录/输密码、首次初始化向导、管理界面）与 Live 安装界面（选盘→确认→`otci-install` 进度→重启）：本地浏览器实测登录、向导、各管理页与分组创建；Live 安装页与已安装后的管理页由 `Test VM` 断言（`INSTALL-GUI-OK`、`INSTALL-DISKS-OK`、`CONSOLE-GUI-OK`）。
+- 控制台写接口：`/api/device/net-refresh`、`/api/device/clear-tci-recyclebin` 与顶层 `mac` 形态的 `/api/devices/command` 已改为经终端 `:12377/signal` 持久连接真实下发（单测 `TestConsoleDeviceShortcutDispatch`）。
+- `diskvar` 512B 块除固定控制变量外新增 `0x100` 扩展表，可回退保存任意固件拒绝的新变量名（单测 + VM `OtciProbe` 校验）。
 
-- **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS、VMware 均已在 QEMU 虚拟机覆盖，但真实主板/网卡/显卡的驱动兼容性需在目标机器上验证。
-- **与原始客户端/固件的线级互操作**：协议方法名、路径与字段按 RE 清单与实机观测实现，但未与原始专有客户端/固件做逐包比对；算法与默认值属于独立实现。
-- **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时改为写 512 字节 diskvar 块（仅支持已知控制变量，见 `diskvar.go`）；真实固件上需固件允许或预置变量，或配置 `OTCI_GT_DISKVAR_DEV` 指向磁盘块所在设备。
-- **磁盘分区扩容/真机数据盘布局**：启动差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
+仍受限、无法在本机/CI 覆盖的部分：
+
+- **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖，真实主板/网卡/显卡驱动兼容性需在目标机器验证。
+- **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现，未与原厂专有二进制做逐包比对（原厂二进制不可分发）。
+- **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时写入 diskvar 扩展表；真实固件需允许写入或预置变量，diskvar 仅作后备（单变量名/值不含 `=`、NUL、换行；单块约 240 字节扩展空间）。
+- **RE 静态不可判定项**：15 个 `method.*` 逐字段、`swos-ability` 注册/OTA 字段等在 `SeewoTCI/RE/docs/逆向说明.md` §7 中记录为不可静态还原（逆向侧天花板，不影响本仓库运行）。
+- **磁盘分区扩容 / 真机数据盘布局**：差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
 
 ## 5. 安全说明
 

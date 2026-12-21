@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MisakaOS 安装程序</title>
+<style>
+:root{--bg:#f5f7fb;--card:#ffffff;--line:#e3e8f0;--text:#1c2436;--muted:#6b7a90;--accent:#2f7cf6;--ok:#12a150;--bad:#e5484d;--warn:#f5a524}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);
+ background:radial-gradient(1200px 600px at 15% -10%,#dbe9ff 0,transparent 55%),radial-gradient(900px 500px at 110% 10%,#e6ddff 0,transparent 50%),var(--bg);min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 32px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#2f7cf6,#7c5cfc);color:#fff;display:grid;place-items:center;font-weight:800}
+header a{color:var(--muted);text-decoration:none;font-size:13px}
+main{max-width:860px;margin:18px auto 60px;padding:0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 12px 40px rgba(31,54,102,.09)}
+h1{margin:0 0 6px;font-size:22px}h2{margin:0 0 4px;font-size:18px}p.sub{margin:0 0 22px;color:var(--muted)}
+.steps{display:flex;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.step b{width:22px;height:22px;border-radius:50%;background:#e9eef7;color:var(--muted);display:grid;place-items:center;font-size:12px}
+.step.active{color:var(--text)}.step.active b{background:var(--accent);color:#fff}
+.step.done b{background:var(--ok);color:#fff}
+.disks{display:grid;gap:10px;margin-bottom:18px}
+.disk{display:flex;align-items:center;gap:14px;border:1.5px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;transition:.15s}
+.disk:hover{border-color:#b9cdf3;background:#f8fbff}
+.disk.sel{border-color:var(--accent);background:#f2f7ff;box-shadow:0 0 0 3px rgba(47,124,246,.12)}
+.disk input{position:absolute;opacity:0}
+.disk .ico{width:38px;height:38px;border-radius:10px;background:#eef3fb;display:grid;place-items:center;font-size:18px}
+.disk .meta{flex:1;min-width:0}
+.disk .name{font-weight:600;font-family:ui-monospace,Consolas,monospace}
+.disk .desc{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.disk .size{font-weight:700;font-size:15px}
+.tags{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
+.tag{font-size:11px;padding:1px 8px;border-radius:999px;background:#eef3fb;color:#48607f}
+.tag.nvme{background:#e8f7ee;color:#0f7a3e}.tag.usb{background:#fff4e0;color:#a15c00}
+.empty{padding:26px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+.actions{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:8px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--text);padding:9px 18px;transition:.15s}
+button:hover{border-color:#b9cdf3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#2568d6}
+button.primary:disabled{opacity:.45;cursor:not-allowed}
+button.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.hint{margin-top:12px;font-size:12.5px;color:var(--muted)}
+.warnbox{border-radius:12px;background:#fff7e8;border:1px solid #f3dfb3;color:#8a5a00;padding:12px 14px;font-size:13px;margin:14px 0}
+.log{background:#0e1626;color:#c9d6ea;border-radius:12px;padding:12px 14px;height:300px;overflow:auto;font:12px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.spinner{width:18px;height:18px;border:2.5px solid #d7e2f5;border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite;display:inline-block;vertical-align:-3px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.progress{height:6px;border-radius:999px;background:#e9eef7;overflow:hidden;margin:14px 0}
+.progress i{display:block;height:100%;width:30%;border-radius:999px;background:linear-gradient(90deg,#2f7cf6,#7c5cfc);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+.okbox{display:flex;gap:12px;align-items:center;background:#eaf9f0;border:1px solid #b8e6cb;color:#0c6b33;border-radius:12px;padding:14px 16px;font-weight:600}
+.badbox{display:flex;gap:12px;align-items:center;background:#fdeeee;border:1px solid #f3c0c2;color:#9b2226;border-radius:12px;padding:14px 16px;font-weight:600}
+.modal{position:fixed;inset:0;background:rgba(14,22,38,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.show{display:flex}
+.modal .box{background:#fff;border-radius:16px;max-width:460px;width:100%;padding:24px;box-shadow:0 24px 60px rgba(14,22,38,.25)}
+.modal h3{margin:0 0 10px;font-size:17px}
+.mono{font-family:ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">M</span>MisakaOS 安装程序</div>
+  <a href="/console">进入管理控制台 →</a>
+</header>
+<main>
+  <section class="card" id="pickView">
+    <h1>欢迎使用 MisakaOS</h1>
+    <p class="sub">请选择要安装系统的目标磁盘。安装会创建 GPT 分区表（BIOS 引导分区、EFI 系统分区、ext4 根分区）并写入引导程序。</p>
+    <div class="steps">
+      <span class="step active"><b>1</b>选择目标磁盘</span>
+      <span class="step"><b>2</b>确认安装</span>
+      <span class="step"><b>3</b>执行安装</span>
+      <span class="step"><b>4</b>完成并重启</span>
+    </div>
+    <div class="disks" id="disks"><div class="empty">正在检测磁盘…</div></div>
+    <div class="warnbox">所选磁盘上的所有分区与数据将被清空，且不可恢复。请确认其中没有需要保留的数据。</div>
+    <div class="actions">
+      <button id="refreshBtn">刷新磁盘</button>
+      <button class="primary" id="nextBtn" disabled>下一步</button>
+    </div>
+    <div class="hint" id="hint"></div>
+  </section>
+
+  <section class="card" id="progressView" style="display:none">
+    <h1>正在安装系统</h1>
+    <p class="sub" id="progressSub"></p>
+    <div class="steps">
+      <span class="step done"><b>1</b>选择目标磁盘</span>
+      <span class="step done"><b>2</b>确认安装</span>
+      <span class="step active"><b>3</b>执行安装</span>
+      <span class="step"><b>4</b>完成并重启</span>
+    </div>
+    <div class="progress"><i></i></div>
+    <div class="log" id="log"></div>
+    <div class="actions" id="progressActions"></div>
+  </section>
+</main>
+
+<div class="modal" id="confirmModal">
+  <div class="box">
+    <h3>请确认您的操作</h3>
+    <p class="sub" style="margin-bottom:14px">即将把系统安装到 <span class="mono" id="confirmDisk"></span>（<span id="confirmSize"></span>）。</p>
+    <div class="warnbox" style="margin-top:0">该磁盘将被重新分区并格式化，所有数据会永久丢失。安装期间请勿断电或拔出磁盘。</div>
+    <div class="actions">
+      <button id="cancelBtn">取消</button>
+      <button class="danger" id="confirmBtn">确认安装</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtGB=n=>{n=Number(n||0);const g=n/1024/1024/1024;return g>=1?g.toFixed(g>=100?0:1)+' GB':(n/1024/1024).toFixed(0)+' MB'};
+let disks=[], selected=null, pollTimer=null;
+
+async function api(path,opts={}){
+  const o={headers:{'Content-Type':'application/json'},...opts};
+  if(o.body&&typeof o.body!=='string')o.body=JSON.stringify(o.body);
+  const r=await fetch(path,o); let j={};
+  try{j=await r.json()}catch(e){}
+  if(!r.ok||j.code!=='000000') throw new Error(j.message||('HTTP '+r.status));
+  return j.data;
+}
+
+async function loadDisks(){
+  $('#disks').innerHTML='<div class="empty">正在检测磁盘…</div>';
+  $('#nextBtn').disabled=true; selected=null;
+  try{
+    const d=await api('/install/api/disks');
+    disks=d.disks||[];
+    if(!disks.length){$('#disks').innerHTML='<div class="empty">未检测到可用磁盘。请连接磁盘后点击刷新。</div>';return}
+    $('#disks').innerHTML=disks.map((x,i)=>`
+      <label class="disk" data-idx="${i}">
+        <input type="radio" name="disk" value="${esc(x.logicalName)}">
+        <span class="ico">${x.isNvme?'⚡':'💾'}</span>
+        <span class="meta">
+          <span class="name">${esc(x.logicalName)}</span>
+          <span class="desc">${esc([x.vendor,x.model].filter(Boolean).join(' ')||'本地磁盘')}</span>
+          <span class="tags">${x.isNvme?'<span class="tag nvme">NVMe</span>':''}${x.removable?'<span class="tag usb">可移动设备</span>':''}</span>
+        </span>
+        <span class="size">${fmtGB(x.size)}</span>
+      </label>`).join('');
+    document.querySelectorAll('.disk').forEach(el=>el.onclick=()=>{
+      document.querySelectorAll('.disk').forEach(x=>x.classList.remove('sel'));
+      el.classList.add('sel');
+      selected=disks[Number(el.dataset.idx)];
+      $('#nextBtn').disabled=false;
+      $('#hint').textContent='目标磁盘：'+selected.logicalName+'（'+fmtGB(selected.size)+'）';
+    });
+  }catch(e){
+    $('#disks').innerHTML='<div class="empty">检测失败：'+esc(e.message)+'</div>';
+  }
+}
+
+$('#refreshBtn').onclick=loadDisks;
+$('#nextBtn').onclick=()=>{
+  if(!selected)return;
+  $('#confirmDisk').textContent=selected.logicalName;
+  $('#confirmSize').textContent=fmtGB(selected.size);
+  $('#confirmModal').classList.add('show');
+};
+$('#cancelBtn').onclick=()=>$('#confirmModal').classList.remove('show');
+$('#confirmBtn').onclick=async()=>{
+  $('#confirmModal').classList.remove('show');
+  try{
+    await api('/install/api/start',{method:'POST',body:{disk:selected.logicalName}});
+    showProgress();
+    pollStatus();
+  }catch(e){alert('启动安装失败：'+e.message)}
+};
+
+function showProgress(){
+  $('#pickView').style.display='none';
+  $('#progressView').style.display='';
+  $('#progressSub').textContent='目标磁盘 '+selected.logicalName+'，正在写入系统与引导程序…';
+  $('#log').textContent='';
+  $('#progressActions').innerHTML='';
+}
+
+async function pollStatus(){
+  clearTimeout(pollTimer);
+  let st;
+  try{ st=await api('/install/api/status'); }catch(e){ pollTimer=setTimeout(pollStatus,1500); return; }
+  const log=$('#log');
+  log.textContent=(st.log||[]).join('\n');
+  log.scrollTop=log.scrollHeight;
+  if(st.done){
+    $('#progressSub').textContent='安装完成';
+    $('#progressActions').innerHTML='<span class="okbox" style="flex:1">✓ 系统已安装到 '+esc(st.disk)+'，请拔出安装介质后重启</span><button class="primary" id="rebootBtn">重启</button>';
+    $('#rebootBtn').onclick=async()=>{try{await api('/install/api/reboot',{method:'POST',body:{}})}catch(e){alert(e.message)}};
+    return;
+  }
+  if(st.failed){
+    $('#progressSub').textContent='安装失败';
+    $('#progressActions').innerHTML='<span class="badbox" style="flex:1">安装失败：'+esc(st.failed)+'</span><button id="retryBtn">返回重试</button>';
+    $('#retryBtn').onclick=()=>{clearTimeout(pollTimer);$('#progressView').style.display='none';$('#pickView').style.display='';loadDisks()};
+    return;
+  }
+  pollTimer=setTimeout(pollStatus,1000);
+}
+
+loadDisks();
+</script>
+</body>
+</html>

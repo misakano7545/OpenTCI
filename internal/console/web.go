@@ -17,11 +17,11 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		common.Fail(w, http.StatusInternalServerError, "500000", err)
 		return
 	}
-	path := r.URL.Path
-	if path == "/" {
-		path = "/index.html"
+	if r.URL.Path == "/console" || r.URL.Path == "/console/" {
+		r = r.Clone(r.Context())
+		r.URL.Path = "/index.html"
 	}
-	if path == "/favicon.ico" {
+	if r.URL.Path == "/favicon.ico" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

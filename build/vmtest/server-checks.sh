@@ -3,6 +3,9 @@
 set -eu
 echo "== os"; cat /etc/os-release
 echo "== console"; curl -sf http://127.0.0.1:33633/check-server-started; echo
+echo "== install gui"
+curl -sf http://127.0.0.1:33633/ | grep -q '安装程序' && echo INSTALL-GUI-OK
+curl -sf http://127.0.0.1:33633/install/api/disks | grep -q logicalName && echo INSTALL-DISKS-OK
 echo "== efivarfs"; ls /sys/firmware/efi/efivars | head -3
 echo "== k3s version"; k3s --version
 echo "== tci image management"

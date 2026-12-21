@@ -488,8 +488,16 @@ func TestDiskVarBlock(t *testing.T) {
 	if got["BootGuestOS"] != "1" || got["BootHostForceOnce"] != "2" {
 		t.Fatalf("vars = %v", got)
 	}
-	if err := setDiskVar(dev, "NoSuchVar", "1"); err == nil {
-		t.Fatal("expected error for unknown var")
+	// Unknown names land in the extension table so firmware-rejected EFI
+	// variables persist too.
+	if err := setDiskVar(dev, "NoSuchVar", "hello"); err != nil {
+		t.Fatalf("setDiskVar unknown: %v", err)
+	}
+	if got := diskVars(dev)["NoSuchVar"]; got != "hello" {
+		t.Fatalf("extra var = %q", got)
+	}
+	if err := setDiskVar(dev, "ActiveFlag", "1"); err == nil {
+		t.Fatal("expected error for ActiveFlag")
 	}
 	// GuestTool uses the block when efivarfs is absent.
 	efiDir := filepath.Join(t.TempDir(), "no-efivars")
