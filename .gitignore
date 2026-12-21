@@ -13,3 +13,12 @@
 *.db-wal
 *.db-shm
 .DS_Store
+# built binaries at repo root (no extension)
+/otci-console
+/otci-guesttool
+/otci-imgservice
+/otci-network
+/otci-tci
+/otci-upgrader
+__pycache__/
+*.pyc
