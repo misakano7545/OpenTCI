@@ -420,10 +420,11 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		return a.shareDataDisk(), nil
 	case "method.log.collectLog", "method.log.colletool":
 		// RE round 15: the registered name is method.log.collectLog.
-		return a.collectLog(), nil
+		return a.collectLog(params), nil
 	case "method.log.collectLog.result":
 		_ = a.writeState("last-method.json", map[string]any{"method": method, "params": params, "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true}, nil
+		_ = a.writeState("collect-log-result.json", params)
+		return map[string]any{"success": true, "state": 0, "code": "0", "message": "ok"}, nil
 	case "method.common.onWebReady", "method.common.toast.push", "method.common.uninstallguesttool",
 		"method.bindInfo.get", "method.command.istci", "method.common.softversion", "method.device.status.monitor.report":
 		return map[string]any{"success": true, "isTci": true, "version": a.cfg.Version, "bindInfo": map[string]any{}}, nil

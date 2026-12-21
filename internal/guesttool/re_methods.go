@@ -21,32 +21,35 @@ import (
 	"github.com/misakano7545/OpenTCI/internal/common"
 )
 
-const openURLTimeout = 5 * time.Second // RE: OnOpenUrl waits 5000 ms then logs raw.exitCode
+const openURLTimeout = 5 * time.Second // RE: OnOpenUrl waits 5000 ms then replies {result}
 
-// method.device.openUrl — BusinessAbilityController::OnOpenUrl runs a cmd and
-// replies {result:{...}}.
+// method.device.openUrl — RE round 16: single string field `url`; rejected when it
+// contains '"' or lacks the http:// / https:// prefix (reply {"result": -1}).
 func (a *Agent) openURL(params map[string]any) map[string]any {
-	line := common.FirstNonEmpty(common.Str(params, "cmd"), common.Str(params, "command"), common.Str(params, "url"))
-	result := map[string]any{"exitCode": -1, "mappedResult": false, "output": ""}
-	_ = a.writeState("open-url.json", map[string]any{"cmd": line, "at": common.Now()})
-	if line != "" && a.cfg.AllowSystemActions {
-		ctx, cancel := context.WithTimeout(context.Background(), openURLTimeout)
-		defer cancel()
-		shell, flag := "sh", "-c"
-		if runtime.GOOS == "windows" {
-			shell, flag = "cmd", "/c"
-		}
-		c := exec.CommandContext(ctx, shell, flag, line)
-		out, err := c.CombinedOutput()
-		result["output"] = string(out)
-		result["mappedResult"] = err == nil
-		if err == nil {
-			result["exitCode"] = 0
-		} else if c.ProcessState != nil {
-			result["exitCode"] = c.ProcessState.ExitCode()
-		}
+	url := common.Str(params, "url")
+	valid := strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")
+	if strings.Contains(url, `"`) {
+		valid = false
 	}
-	return map[string]any{"result": result}
+	_ = a.writeState("open-url.json", map[string]any{"url": url, "valid": valid, "at": common.Now()})
+	if !valid {
+		return map[string]any{"result": -1}
+	}
+	if !a.cfg.AllowSystemActions {
+		return map[string]any{"result": 0, "dryRun": true}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), openURLTimeout)
+	defer cancel()
+	var err error
+	if runtime.GOOS == "windows" {
+		err = exec.CommandContext(ctx, "cmd", "/c", "start", "", url).Run()
+	} else {
+		err = exec.CommandContext(ctx, "xdg-open", url).Run()
+	}
+	if err != nil {
+		return map[string]any{"result": -1}
+	}
+	return map[string]any{"result": 0}
 }
 
 // method.device.status.monitor — RE: response fields status(bool), isOpen.
@@ -210,8 +213,7 @@ func (a *Agent) softwareIcon(params map[string]any) map[string]any {
 	}
 }
 
-// method.shareDataDisk.get — ShareDataDiskController handler; RE did not pin
-// its fields, so report the data disk and any shareDiskList the console sent.
+// method.shareDataDisk.get — RE round 17 live 12376 answer is {shareDiskList: []}.
 func (a *Agent) shareDataDisk() map[string]any {
 	var st struct {
 		ShareDiskList []any `json:"shareDiskList"`
@@ -220,20 +222,31 @@ func (a *Agent) shareDataDisk() map[string]any {
 	if st.ShareDiskList == nil {
 		st.ShareDiskList = []any{}
 	}
-	return map[string]any{"dataDisk": a.cfg.DiskDir, "shareDiskList": st.ShareDiskList}
+	return map[string]any{"shareDiskList": st.ShareDiskList}
 }
 
-// method.log.collectLog (registered by CollectLogModule; the "colletool"
-// string is merged-rodata residue) archives the guesttool state for upload.
-func (a *Agent) collectLog() map[string]any {
+// method.log.collectLog (registered by CollectLogModule; the "colletool" string is
+// merged-rodata residue). RE rounds 16-17: guest request {uploadAddr, logName,
+// startTime, finishTime}; host answers method.log.collectLog.result {state,code,message}.
+func (a *Agent) collectLog(params map[string]any) map[string]any {
 	dir := filepath.Join(a.cfg.DataDir, "logs")
 	_ = os.MkdirAll(dir, 0o755)
-	p := filepath.Join(dir, "otci-collect-"+time.Now().Format("20060102-150405")+".tar.gz")
-	size, err := tarGzDir(p, a.cfg.DataDir, dir)
-	if err != nil {
-		return map[string]any{"success": false, "error": err.Error()}
+	name := safeImageName(common.FirstNonEmpty(common.Str(params, "logName"), "otci-collect"))
+	if name == "" {
+		name = "otci-collect"
 	}
-	return map[string]any{"success": true, "file": p, "size": size}
+	p := filepath.Join(dir, name+"-"+time.Now().Format("20060102-150405")+".tar.gz")
+	res := map[string]any{"state": 0, "code": "0", "message": "ok", "success": true}
+	if size, err := tarGzDir(p, a.cfg.DataDir, dir); err != nil {
+		res["state"], res["code"], res["message"], res["success"] = 1, "1", err.Error(), false
+	} else {
+		res["file"], res["size"] = p, size
+	}
+	_ = a.writeState("collect-log.json", map[string]any{
+		"uploadAddr": common.Str(params, "uploadAddr"), "logName": name,
+		"startTime": common.Int(params, "startTime", 0), "finishTime": common.Int(params, "finishTime", 0), "at": common.Now(),
+	})
+	return res
 }
 
 // tarGzDir writes every file under root (skipping skipDir) into a .tar.gz.

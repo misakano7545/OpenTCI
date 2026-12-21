@@ -1004,13 +1004,17 @@ func TestREMethodConformance(t *testing.T) {
 // in SeewoTCI RE rounds 14-15 (evidence/guesttool/method_fields.json).
 func TestREMethodFieldsRound14(t *testing.T) {
 	a := newTestAgent(t)
-	// device.openUrl -> {result:{...}} (dry run without AllowSystemActions).
-	res, err := a.Dispatch("method.device.openUrl", map[string]any{"cmd": "echo hi"})
-	if err != nil || res["result"] == nil {
-		t.Fatalf("openUrl: %v %v", res, err)
+	// device.openUrl (RE round 16): field `url`; bad url -> {"result": -1}; valid
+	// url without AllowSystemActions -> dry run {"result": 0}.
+	res, err := a.Dispatch("method.device.openUrl", map[string]any{"url": "ftp://x"})
+	if err != nil || res["result"] != -1 {
+		t.Fatalf("openUrl bad url: %v %v", res, err)
 	}
-	if _, ok := res["result"].(map[string]any)["exitCode"]; !ok {
-		t.Fatalf("openUrl result lacks exitCode: %v", res)
+	if res, _ = a.Dispatch("method.device.openUrl", map[string]any{"url": `http://a/"b`}); res["result"] != -1 {
+		t.Fatalf("openUrl quote in url: %v", res)
+	}
+	if res, _ = a.Dispatch("method.device.openUrl", map[string]any{"url": "https://example.com/x"}); res["result"] != 0 || res["dryRun"] != true {
+		t.Fatalf("openUrl dry run: %v", res)
 	}
 	// device.status.monitor -> status/isOpen bools.
 	res, _ = a.Dispatch("method.device.status.monitor", map[string]any{"isOpen": true})
@@ -1070,9 +1074,13 @@ func TestREMethodFieldsRound14(t *testing.T) {
 		t.Fatalf("icon = %v", res)
 	}
 	// shareDataDisk.get, system.reboot (dry run), rebootToModifyImage.
+	// shareDataDisk.get answers {shareDiskList: []} (RE round 17 live 12376).
 	res, _ = a.Dispatch("method.shareDataDisk.get", nil)
-	if res["dataDisk"] != a.cfg.DiskDir {
+	if _, has := res["dataDisk"]; has {
 		t.Fatalf("shareDataDisk = %v", res)
+	}
+	if l, ok := res["shareDiskList"].([]any); !ok || len(l) != 0 || len(res) != 1 {
+		t.Fatalf("shareDataDisk should be {shareDiskList: []}: %v", res)
 	}
 	if res, _ = a.Dispatch("method.system.reboot", nil); res["dryRun"] != true {
 		t.Fatalf("system.reboot = %v", res)
@@ -1080,12 +1088,24 @@ func TestREMethodFieldsRound14(t *testing.T) {
 	if res, _ = a.Dispatch("method.system.rebootToModifyImage", nil); res["success"] != true {
 		t.Fatalf("rebootToModifyImage = %v", res)
 	}
-	// log.collectLog (the real registered name) and the colletool alias.
-	res, _ = a.Dispatch("method.log.collectLog", nil)
-	if res["success"] != true {
+	// log.collectLog (the real registered name) and the colletool alias; RE rounds
+	// 16-17: request {uploadAddr,logName,startTime,finishTime}, reply {state,code,message}.
+	res, _ = a.Dispatch("method.log.collectLog", map[string]any{"uploadAddr": "http://127.0.0.1:1/x", "logName": "probe", "startTime": 1700000000, "finishTime": 1700000100})
+	if res["success"] != true || res["state"] != 0 || res["code"] == nil || res["message"] == nil {
 		t.Fatalf("collectLog = %v", res)
 	}
 	if p, _ := res["file"].(string); !common.PathExists(p) {
 		t.Fatalf("collectLog file missing: %v", res)
+	}
+	var cl map[string]any
+	if !a.readState("collect-log.json", &cl) || cl["uploadAddr"] != "http://127.0.0.1:1/x" || cl["logName"] != "probe" {
+		t.Fatalf("collect-log state = %v", cl)
+	}
+	if res, _ = a.Dispatch("method.log.colletool", nil); res["state"] != 0 {
+		t.Fatalf("colletool alias = %v", res)
+	}
+	// shareDatafsType is not a method (RE round 16 dead literal): must error.
+	if _, err := a.Dispatch("method.shareDatafsType", nil); err == nil {
+		t.Fatal("method.shareDatafsType should be unknown")
 	}
 }

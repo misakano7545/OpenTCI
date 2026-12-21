@@ -61,11 +61,11 @@
 - **多级差分链**：`otci-tci diff` 对差分文件再建一层（`*.diff.diff.qcow2`），`attach`/`boot` 传顶层 `.diff.qcow2` 直接挂载该层；`restore` 逐层弹出。单测 `TestMultiLevelDiffChain`；VM 校验 `TCI-CHAIN-OK`（`build/vmtest/server-checks.sh`）。
 - **下载续传与多源并行**：GuestTool >4 MiB 镜像按 4 MiB 分片、4 并发从 `url`+`urls` 多源拉取，分片落盘复用实现断点续传，无 `Range` 时回退单流；单测 `TestImageDownloadMultiSourceParallelAndResume`、`TestImageDownloadSingleStreamResume`、`TestImageDownloadFallsBackWithoutRange`。
 - **跨 VM 端到端下发**：Test VM 启动服务器 VM（控制台）+ 桌面 VM（GuestTool linked），服务器 VM 生成 48 MiB 镜像，桌面 VM 触发下发并校验落盘 SHA-256、`current-image.json` 与 `BootGuestOS=1`（`Cross-VM image delivery` 步骤，`CROSS-VM-PUSH-OK`）。
-- **线级协议向量**：`TestSuperConnectVectorFromOpenSSL` 用 openssl 独立实现的 AES-256-ECB/PKCS#7/base64 密文核对 `super_connect` 加解密；`TestREMethodConformance` 用 RE 证据 `method_schema.json` 的 116 个 method 名与已观测字段逐个回放本地 dispatcher。
+- **线级协议向量**：`TestSuperConnectVectorFromOpenSSL` 用 openssl 独立实现的 AES-256-ECB/PKCS#7/base64 密文核对 `super_connect` 加解密；`TestREMethodConformance` 用 RE 证据 `method_schema.json` 的 115 个 method 名（去除第 16 轮定性为非方法的 `method.shareDatafsType`）与已观测字段逐个回放本地 dispatcher。
 - **真机验收脚本**：`build/vmtest/hw-acceptance.sh` 在目标物理机上检查固件/efivarfs/kexec/nbd/无 hypervisor/网卡/多级差分链并输出 `HW-ACCEPTANCE-OK`。
 - **离线可用检查**：`Test VM` 的 `desktop-checks.sh` 在 standalone + 不可达控制台地址下启动 GuestTool 并验证本地 API（`OFFLINE-LOCAL-OK`）。
 - **内容与方法**：`docs/adr/0001`–`0006` 记录终端引导边界、下发协议、双模式语义、管理面/计算面分离、版本回滚、安全基线。
-- **GuestTool 方法全覆盖**：RE 清单 116 个 `method.*` 全部显式实现（`internal/guesttool/{agent.go,observed.go,re_methods.go,methods_extra.go}`），移除 `method.*` 兼容兜底；`TestREMethodConformance` 逐个回放；新增单测 `TestExtraMethodTable`（水印/USB/管理员密码/导出/U 盘/属性批量）与 `TestSyncReceiveFromSeedAndConfirm`、`TestImageDownloadCancel`。
+- **GuestTool 方法全覆盖**：RE 清单 115 个 `method.*` 全部显式实现（第 16 轮认定 `method.shareDatafsType` 是死字面量、非方法，已从 dispatcher 移除；实现在 `internal/guesttool/{agent.go,observed.go,re_methods.go,methods_extra.go}`），移除 `method.*` 兼容兜底；`TestREMethodConformance` 逐个回放；新增单测 `TestExtraMethodTable`（水印/USB/管理员密码/导出/U 盘/属性批量）与 `TestSyncReceiveFromSeedAndConfirm`、`TestImageDownloadCancel`。
 - **终端间同传（P2P）**：`method.image.synchronousTransfer.*` 接 `internal/transfer`（HTTP 分片种子 `seeds` 或 UDP 组播 239.10.10.10:47777），接收入盘后 `confirmReceive` 设为当前镜像并置 `BootGuestOS=1`；`startSend`/`stopSend` 组播或单播发送；`TestSyncReceiveFromSeedAndConfirm` 用真实 HTTP 种子验证接收入盘与切换。
 - **GuestTool 内置 Web UI**：`internal/guesttool/web/index.html` 内嵌于 `:39601/`（首页/镜像/同传/网络/水印/系统设置，走 `/rpc`）；Test VM `desktop-checks.sh` 断言 `GET /` 与 `/rpc` 调用（`GUESTWEB-OK`）。
 - **Windows 客机侧 Agent**：`GOOS=windows` 构建（含 `install-windows.ps1`），`%ProgramData%` 默认目录、kernel32 磁盘/内存查询、`shutdown.exe` 重启关机；CI `windows-agent` job 在 `windows-latest` 上实跑并输出 `WINDOWS-AGENT-OK`；本机 Windows 11 实测 `/health`、`/api/v1/device`（diskSize 161 GB）、`/`（200，12716 B）与 `/rpc`。
@@ -73,9 +73,12 @@
 仍受限、无法在本机/CI 覆盖的部分：
 
 - **物理机硬件**：NVMe/SATA/IDE、UEFI/SeaBIOS 已在 QEMU 覆盖；真实主板/网卡/显卡驱动兼容性需在目标机器运行 `build/vmtest/hw-acceptance.sh` 收集证据（本仓库环境无真机）。
-- **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现；已用 openssl 独立向量核对 `super_connect` 加解密、用 RE 录得的 116 个 method 名/字段回放 dispatcher，但**未**把原厂专有二进制与本实现放到同一网络逐包对比（原厂二进制不可分发且环境无真机）。
+- **与原始客户端/固件的线级互操作**：协议方法名、路径、字段按 RE 清单与实机观测实现；已用 openssl 独立向量核对 `super_connect` 加解密、用 RE 录得的 115 个 method 名/字段回放 dispatcher，但**未**把原厂专有二进制与本实现放到同一网络逐包对比（原厂二进制不可分发且环境无真机）。
 - **真实固件的自定义 EFI 变量**：OVMF 对新建任意变量返回 `EINVAL`，此时写入 diskvar 扩展表；真实固件需允许写入或预置变量，diskvar 仅作后备（单变量名/值不含 `=`、NUL、换行；单块约 240 字节扩展空间）。
-- **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 14–15 轮，`guesttool/METHOD_SCHEMA.md`）：原 15 个无字段 `method.*` 中 11 个已在 MetaOSUI-CPP 宿主侧还原字段/结构体（`device.set.hide.drive`、`device.status.monitor`、`deviceCode.edit/prepare`、`property.config.get/set/clear` + `schoolLogo` 特殊 key、`software_activity.v2.activity.get`、`software_activity.v3.icon.get_by_software`、`system.reboot`/`image.ignore` 无参），已按此实现在 `internal/guesttool/re_methods.go`；`method.log.colletool` 更正为真实注册名 `method.log.collectLog`（alias 保留）；`device.openUrl`/`shareDatafsType`/`rebootToModifyImage`/`log.colletool` 4 个 guest-only 方法请求字段字面量仍取不到（`device.openUrl` 行为已知：执行 cmd、5 s 超时、响应 `result`）。`swos-ability` 注册/OTA 字段仍无静态字面量。
+- **RE 静态不可判定项**：`SeewoTCI/RE/docs/逆向说明.md` §7（第 16–19 轮）：
+- `method.device.openUrl` 请求字段仅 `url`（string，含 `"` 或非 `http://`/`https://` 前缀 → `{"result":-1}`，否则 0）；`method.log.collectLog`（`colletool` 是合并串残留）请求 `{uploadAddr,logName,startTime,finishTime}`，宿主回 `method.log.collectLog.result {state,code,message}`；`method.shareDataDisk.get` 真机 12376 响应 `{shareDiskList:[]}`；`method.shareDatafsType` 是死字面量不是方法（已按此收紧）。
+- 12377 `/super_connect` 签名实测：空 sign → `900003 sign check failed`；`md5(method + "&" + 紧凑排序 JSON + "&" + ts + "&pcdm")` 通过，部分方法再被 `900005 pc active check failed` 拦（原厂激活门；OpenTCI 免费开放，无此门）；`method.log.collectLog` 在 12377 上恒 `170010 参数错误`，字段名仍以静态为准。
+- 67 个 `DECOMPILE_FAILED` 已归因（`FAILED67_CLASSIFICATION.tsv`：36 Bad instruction count / 18 Overlapping input varnodes / 5 collapse block structure 等；2 个是 `.bss`/`.rodata` 伪函数），仅 1 个（`tciefivar_gt 0x004998e0`，LOCK 前缀被 `JE +1` 跳过）靠 NOP 前缀救回，其余静态不可得；`swos-ability` 注册/OTA 字段仍无字面量。
 - **磁盘分区扩容 / 真机数据盘布局**：差分还原为删除顶层差分文件，不做分区扩容或镜像写回。
 
 ## 5. 安全说明

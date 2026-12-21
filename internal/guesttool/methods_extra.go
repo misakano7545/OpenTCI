@@ -5,10 +5,8 @@ package guesttool
 // data builders used by the software_activity HTTP handlers.
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/misakano7545/OpenTCI/internal/common"
@@ -73,7 +71,6 @@ var extraMethods = map[string]methodFunc{
 	"method.service.serviceAddr.set":         serviceAddrSet,
 	// system / misc
 	"method.setting.sysInfo":                                   settingSysInfo,
-	"method.shareDatafsType":                                   shareDataFsType,
 	"method.software_activity.v3.activity.fetch.boot_software": bootSoftwareMethod,
 	"method.software_activity.v3.boot.fetch":                   bootFetchMethod,
 	"method.software_activity.v3.software.info.query":          softwareInfoMethod,
@@ -415,27 +412,6 @@ func serviceAddrSet(a *Agent, p map[string]any) (map[string]any, error) {
 
 func settingSysInfo(a *Agent, p map[string]any) (map[string]any, error) {
 	return a.sysInfo(), nil
-}
-
-func shareDataFsType(a *Agent, p map[string]any) (map[string]any, error) {
-	fs := ""
-	if runtime.GOOS == "windows" {
-		fs = "ntfs"
-	} else if f, err := os.Open("/proc/mounts"); err == nil {
-		defer f.Close()
-		sc := bufio.NewScanner(f)
-		clean := filepath.Clean(a.cfg.DiskDir)
-		for sc.Scan() {
-			fields := strings.Fields(sc.Text())
-			if len(fields) >= 3 && filepath.Clean(fields[1]) == clean {
-				fs = fields[2]
-			}
-		}
-	}
-	if fs == "" {
-		fs = "ext4"
-	}
-	return ok(map[string]any{"fsType": fs, "dataDisk": a.cfg.DiskDir}), nil
 }
 
 // bootSoftwareData feeds method.software_activity.v3.activity.fetch.boot_software

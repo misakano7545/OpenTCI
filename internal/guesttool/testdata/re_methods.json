@@ -166,7 +166,6 @@
   ],
   "method.setting.sysInfo": [],
   "method.shareDataDisk.get": [],
-  "method.shareDatafsType": [],
   "method.software_activity.v2.activity.get": [],
   "method.software_activity.v3.activity.fetch.boot_software": [],
   "method.software_activity.v3.boot.fetch": [],
@@ -193,5 +192,8 @@
   ],
   "method.usb.get.default.control": [],
   "method.usb.status.info": []
- }
+ },
+ "note_not_methods": [
+  "method.shareDatafsType: RE round 16 proved the literal has no whole-string code reference; not a method"
+ ]
 }
