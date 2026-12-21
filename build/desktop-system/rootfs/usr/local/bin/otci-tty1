@@ -1,6 +1,0 @@
-#!/bin/sh
-# tty1 entry: run the install wizard on live media, a plain getty once installed.
-if [ ! -f /etc/otci/installed ]; then
-    exec /usr/local/bin/otci-install-tui
-fi
-exec /sbin/getty 38400 tty1

@@ -1,7 +1,8 @@
 #!/bin/sh
-# X client for the terminal's local desktop: the OpenTCI 云桌面系统 home screen
-# served by the local guest agent, rendered chrome-free in luakit (userconf
-# hides tabs and forces fullscreen), under openbox.
+# X client for the terminal's tty7 session: the live medium shows the GUI
+# installer (/install), an installed system shows the home screen (/shell).
+# Both are served by the local guest agent and rendered chrome-free in luakit
+# (userconf hides tabs and forces fullscreen), under openbox.
 set -u
 export LANG=C.UTF-8
 export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
@@ -9,5 +10,7 @@ for i in $(seq 1 30); do
     wget -q -O /dev/null http://127.0.0.1:39601/health 2>/dev/null && break
     sleep 1
 done
-luakit "http://127.0.0.1:39601/shell" >/var/log/otci-shell.log 2>&1 &
+URL=/shell
+[ -f /etc/otci/installed ] || URL=/install
+luakit "http://127.0.0.1:39601$URL" >/var/log/otci-shell.log 2>&1 &
 exec openbox

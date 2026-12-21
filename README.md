@@ -160,6 +160,8 @@ otci-guesttool mode linked                           # 选择联动模式（需�
 - 服务器系统 OpenRC 服务：`otci-firstboot`（创建 `/data/*`、生成共享 token、挂载 efivarfs）、`otci-imgservice`、`otci-upgrader`、`otci-console`。
 - 云桌面系统 OpenRC 服务：`otci-bootmode`（解析 `bootenv` 与 pending reset，输出 `/run/otci/boot-decision.json`）、`otci-guesttool`。
 - 终端主界面（kiosk）：tty7 上的 X 会话用 luakit 全屏显示 `http://127.0.0.1:39601/shell`（服务端渲染：品牌/设备信息面板/镜像卡片/底部 5 键），无激活横幅。
+- 图形安装界面（Live 介质）：未安装（无 `/etc/otci/installed`）时 tty7 同一 kiosk 会话显示 `http://127.0.0.1:39601/install`（服务端渲染，风格同主界面：深蓝渐变/半透明圆角面板/底部圆形按钮）：列出可安装整盘（跳过 removable 介质）→ 确认清空 → 进度条 + `otci-install` 日志尾 → 完成/失败；`立即重启` 前用 `efibootmgr -n` 把下次 UEFI 启动指到已装的 `MisakaOS` 项（U 盘/光盘没拔也能进硬盘系统）。`/install/op?op=start|reboot|poweroff`。CLI `otci-install` 仍可用；不再有 TUI。
+- 品牌客制化：`/etc/otci/branding.json`（或 `OTCI_BRANDING_FILE`）可选键 `product`、`title`、`edition`、`accent`（主色）、`logo`（内联 SVG 或 SVG 文件路径），`/shell` 与 `/install` 都读取；默认是中性的「OpenTCI 云桌面 / OpenTCI 云桌面系统 V1.0」+ 立方体图标，不含任何厂商 Logo。
 - Windows 客机侧 GuestTool 属于 qcow2 里的 Windows 系统：用 `build/guesttool/inject-qcow2.sh <image.qcow2> <otci-guesttool.exe>` 离线注入（复制到 `C:\Program Files\OpenTCI\guesttool`、Startup 启动项、`HKLM\...\Run` 注册表项合并），不在 Linux 宿主镜像里。
 - 默认网络：`eth0` DHCP；静态/DHCP 配网使用 `otci-network`：
 

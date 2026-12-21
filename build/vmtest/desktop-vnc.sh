@@ -25,11 +25,15 @@ Section "Screen"
     EndSubSection
 EndSection
 EOF
-setsid Xorg :0 -config /tmp/xorg-dummy.conf vt7 -nolisten tcp -ac </dev/null >/tmp/xorg.log 2>&1 &
-sleep 4
-export DISPLAY=:0
-setsid openbox </dev/null >/tmp/openbox.log 2>&1 &
-setsid xterm -geometry 100x28+30+30 -e 'echo MISAKAOS-GUI-READY; sleep 600' </dev/null >/tmp/xterm.log 2>&1 &
+# The live medium already runs the kiosk X session on :0 (vt7); start the
+# dummy X only when none is running.
+if [ ! -e /tmp/.X11-unix/X0 ]; then
+    setsid Xorg :0 -config /tmp/xorg-dummy.conf vt7 -nolisten tcp -ac </dev/null >/tmp/xorg.log 2>&1 &
+    sleep 4
+    export DISPLAY=:0
+    setsid openbox </dev/null >/tmp/openbox.log 2>&1 &
+    setsid xterm -geometry 100x28+30+30 -e 'echo MISAKAOS-GUI-READY; sleep 600' </dev/null >/tmp/xterm.log 2>&1 &
+fi
 setsid x11vnc -display :0 -rfbport 5900 -nopw -forever -shared -noxdamage -o /tmp/x11vnc.log </dev/null >/tmp/x11vnc.out 2>&1 &
 listen5900() { netstat -ltn 2>/dev/null | grep -q ':5900 ' || ss -ltn 2>/dev/null | grep -q ':5900 '; }
 i=0

@@ -23,7 +23,7 @@ rootfs_apk_add "$rootfs" \
     alpine-base openrc busybox-extras ca-certificates curl iproute2 linux-virt \
     qemu-img device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
-    dialog luakit font-wqy-zenhei \
+    luakit font-wqy-zenhei \
     "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
 # x11vnc is a remote-display server; it is only for CI screen grabs and local
 # debugging, never part of the shipped TCI terminal (ADR-0004).
@@ -90,8 +90,7 @@ EOF
 log "OS: $(grep '^PRETTY_NAME=' "$rootfs/etc/os-release")"
 printf 'MisakaOS Desktop %s (\\n) (\\l)\n\n' "$VERSION" > "$rootfs/etc/issue"
 if [ -f "$rootfs/etc/inittab" ]; then
-    # tty1: install wizard on live media (getty once installed); tty7: local X11 desktop.
-    sed -i 's|^tty1::respawn:/sbin/getty.*|tty1::respawn:/usr/local/bin/otci-tty1|' "$rootfs/etc/inittab"
+    # tty7: local X11 session (GUI installer on live media, home screen once installed).
     grep -q '^tty7::' "$rootfs/etc/inittab" || printf 'tty7::respawn:/usr/local/bin/otci-desktop-session\n' >> "$rootfs/etc/inittab"
     grep -q '^ttyS0::' "$rootfs/etc/inittab" || printf 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100\n' >> "$rootfs/etc/inittab"
 fi

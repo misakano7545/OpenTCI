@@ -1,8 +1,6 @@
 #!/bin/sh
-# tty7 entry: start the terminal's local X11 desktop on the installed system.
-if [ ! -f /etc/otci/installed ]; then
-    exec sleep 86400
-fi
+# tty7 entry: start the terminal's local X11 session (GUI installer on live
+# media, home screen once installed).
 export HOME=/root
 export DISPLAY=:0
 exec startx /usr/local/bin/otci-xsession

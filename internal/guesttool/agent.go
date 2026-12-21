@@ -89,6 +89,12 @@ type Agent struct {
 	syncMu        sync.Mutex
 	syncCtxCancel context.CancelFunc
 	syncID        string
+
+	instMu      sync.Mutex
+	instStage   string
+	instDisk    string
+	instExit    int
+	instStarted time.Time
 }
 
 // New creates an Agent and initializes its data directories.
@@ -613,6 +619,8 @@ func (a *Agent) localMux() http.Handler {
 	})
 	mux.HandleFunc("/shell", a.shellHandler)
 	mux.HandleFunc("/shell/", a.shellHandler)
+	mux.HandleFunc("/install", a.installHandler)
+	mux.HandleFunc("/install/", a.installHandler)
 	mux.Handle("/", guestWebHandler())
 	return mux
 }
