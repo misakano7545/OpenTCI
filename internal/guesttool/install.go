@@ -19,7 +19,8 @@ import (
 // install progress (log tail) and completion. Server-rendered with a
 // meta-refresh while installing, so no JS is needed in the kiosk browser.
 
-const installCSS = `.warn{text-align:center;color:#fbd38d;font-size:14px;line-height:1.8;margin:6px 0 18px}
+const installCSS = `.cards{justify-content:center}
+.warn{text-align:center;color:#fbd38d;font-size:14px;line-height:1.8;margin:6px 0 18px}
 .acts{display:flex;gap:14px;justify-content:center;margin-top:14px}
 .disk .name{font-size:16px;margin:6px 0 2px}.disk .size{font-size:13px;color:#9db6e0}.disk .model{font-size:12px;color:#7f95b8;min-height:16px;margin-bottom:10px}
 .prog{height:10px;background:rgba(20,48,98,.7);border:1px solid rgba(120,170,255,.25);border-radius:6px;overflow:hidden;margin:4px 0 10px}

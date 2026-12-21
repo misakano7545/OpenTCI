@@ -51,7 +51,11 @@ ROOT_MNTED=0
 ESP_MNTED=0
 cleanup() {
     if [ "$ESP_MNTED" = 1 ]; then umount "$ROOTMNT/boot/efi" 2>/dev/null || true; fi
-    if [ "$ROOT_MNTED" = 1 ]; then umount "$ROOTMNT" 2>/dev/null || true; fi
+    # grub-install chroot bind-mounts /dev /proc /sys under the target; without
+    # releasing them the root umount fails (target busy) and the target disk
+    # stays mounted, so a second install sees "Partition(s) are being used".
+    for d in sys proc dev; do umount -l "$ROOTMNT/$d" 2>/dev/null || true; done
+    if [ "$ROOT_MNTED" = 1 ]; then umount "$ROOTMNT" 2>/dev/null || umount -l "$ROOTMNT" 2>/dev/null || true; fi
 }
 trap cleanup EXIT INT TERM
 
