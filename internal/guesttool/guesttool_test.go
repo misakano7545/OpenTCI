@@ -143,10 +143,9 @@ func TestAgentDispatch(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// Generic method.* compatibility.
-	res, err = a.Dispatch("method.some.future.action", map[string]any{"x": 1})
-	if err != nil || res["accepted"] != true {
-		t.Fatalf("generic method: %v %v", res, err)
+	// Unimplemented method.* names are errors (no generic acceptance fallback).
+	if _, err := a.Dispatch("method.some.future.action", map[string]any{"x": 1}); err == nil {
+		t.Fatal("expected an error for an unknown method.* name")
 	}
 	if _, err := a.Dispatch("bogus", nil); err == nil {
 		t.Fatal("expected error for non-method")
@@ -955,7 +954,11 @@ func TestREMethodConformance(t *testing.T) {
 	a := newTestAgent(t)
 	// Methods that validate required parameters answer an error when the
 	// recorded fields are all empty; that is the documented behaviour.
-	mustErr := map[string]bool{"method.image.downloadImage": true, "method.device.rename": true}
+	mustErr := map[string]bool{
+		"method.image.downloadImage":                      true,
+		"method.device.rename":                            true,
+		"method.image.synchronousTransfer.confirmReceive": true, // nothing received yet
+	}
 	for method, fields := range doc.Methods {
 		params := map[string]any{}
 		for _, f := range fields {

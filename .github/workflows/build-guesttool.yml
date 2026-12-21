@@ -71,6 +71,7 @@ jobs:
             chmod +x "$out/install.sh"
             tar -C "$out" -czf "dist/guesttool/otci-guesttool-${GOOS}-${GOARCH}.tar.gz" .
           else
+            cp build/guesttool/install-windows.ps1 "$out/install-windows.ps1"
             (cd "$out" && zip -r "../otci-guesttool-${GOOS}-${GOARCH}.zip" .)
           fi
       - uses: actions/upload-artifact@v4
@@ -79,3 +80,47 @@ jobs:
           path: |
             dist/guesttool/otci-guesttool-${{ matrix.goos }}-${{ matrix.goarch }}.*
           if-no-files-found: error
+
+  windows-agent:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build Windows guest agent
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -ldflags "-s -w" -o otci-guesttool.exe ./cmd/otci-guesttool
+      - name: Run agent and verify local API, web UI, RPC and sync on Windows
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'gt'
+          $env:OTCI_GT_DATA_DIR = "$data/data"
+          $env:OTCI_GT_DISK_DIR = "$data/disk"
+          $env:OTCI_GT_HTTP_ADDR = '127.0.0.1:39621'
+          $env:OTCI_GT_SIGNAL_ADDR = '127.0.0.1:12394'
+          $env:OTCI_GT_ABILITY_ADDR = '127.0.0.1:39622'
+          $env:OTCI_GT_LOCALWS_ADDR = '127.0.0.1:12395'
+          $env:OTCI_GT_FILE_ADDR = '127.0.0.1:12396'
+          $env:OTCI_GT_MODE = 'standalone'
+          $p = Start-Process -FilePath .\otci-guesttool.exe -ArgumentList 'serve' -PassThru -WindowStyle Hidden
+          try {
+            $up = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try { Invoke-RestMethod http://127.0.0.1:39621/health | Out-Null; $up = $true; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $up) { throw 'agent did not start' }
+            $dev = Invoke-RestMethod http://127.0.0.1:39621/api/v1/device
+            if ($dev.data.mode -ne 'standalone' -or $dev.data.diskSize -le 0) { throw "device: $($dev.data | ConvertTo-Json -Depth 5)" }
+            $ui = Invoke-WebRequest http://127.0.0.1:39621/ -UseBasicParsing
+            if ($ui.Content -notmatch 'OpenTCI GuestTool') { throw 'built-in web UI missing' }
+            $rpc = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:39621/rpc -ContentType 'application/json' -Body '{"method":"method.sysInfo"}'
+            if ($rpc.code -ne 0 -or $rpc.data.memoryCapacity -le 0) { throw "rpc: $($rpc.data | ConvertTo-Json -Depth 5)" }
+            $sync = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:39621/rpc -ContentType 'application/json' -Body '{"method":"method.image.synchronousTransfer.receive","params":{"seeds":["http://127.0.0.1:9/none"]}}'
+            if ($sync.code -ne 0 -or -not $sync.data.taskId) { throw "sync: $($sync | ConvertTo-Json -Depth 5)" }
+            Write-Host "WINDOWS-AGENT-OK disk=$($dev.data.diskSize) mem=$($rpc.data.memoryCapacity) ui=$($ui.StatusCode) syncTask=$($sync.data.taskId)"
+          } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }

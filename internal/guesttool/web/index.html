@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenTCI GuestTool</title>
+<style>
+body{font:14px system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;margin:0;background:#f3f4f6;color:#111827}
+header{background:#111827;color:#fff;padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header b{font-size:15px}.meta{font-size:12px;color:#9ca3af}
+nav{display:flex;gap:4px;padding:8px 16px;background:#fff;border-bottom:1px solid #e5e7eb;flex-wrap:wrap}
+nav button{border:1px solid transparent;background:transparent;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px}
+nav button.on{background:#eef2ff;color:#3730a3;border-color:#c7d2fe}
+main{max-width:1080px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:5px 6px;border-bottom:1px solid #f3f4f6;text-align:left;vertical-align:middle}
+th{color:#6b7280;font-weight:500;width:34%}
+input,select{padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px}
+button.act{cursor:pointer;padding:5px 10px;border:1px solid #d1d5db;border-radius:6px;background:#fff;font-size:13px;margin:2px 4px 2px 0}
+button.p{background:#2563eb;color:#fff;border-color:#2563eb}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+pre{background:#0b1220;color:#86efac;padding:8px;border-radius:8px;overflow:auto;max-height:180px;font-size:12px;margin:8px 0 0}
+.bar{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:#2563eb;width:0}
+.muted{color:#6b7280;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <b>OpenTCI GuestTool</b>
+  <span class="meta" id="hMode"></span>
+  <span class="meta" id="hVer"></span>
+  <span class="meta" id="hIp"></span>
+</header>
+<nav id="nav">
+  <button data-t="overview" class="on">首页</button>
+  <button data-t="images">镜像</button>
+  <button data-t="sync">同传</button>
+  <button data-t="network">网络</button>
+  <button data-t="watermark">水印</button>
+  <button data-t="settings">系统设置</button>
+</nav>
+<main>
+  <section id="overview" class="on">
+    <div class="card"><h3>本机信息</h3><table id="devTable"></table></div>
+    <div class="card"><h3>快捷操作</h3>
+      <div class="row">
+        <button class="act" onclick="rpc('method.device.reboot')">重启</button>
+        <button class="act" onclick="rpc('method.device.shutdown')">关机</button>
+        <button class="act" onclick="if(confirm('确定还原云桌面（清空差分）？'))rpc('method.device.restore',{deleteDataDisk:false})">还原云桌面</button>
+        <button class="act" onclick="rpc('method.device.clear.tci.recyclebin')">清空回收站</button>
+        <button class="act" onclick="rpc('method.log.collectLog')">采集日志</button>
+      </div>
+    </div>
+    <div class="card"><h3>磁盘</h3><table id="diskTable"></table></div>
+  </section>
+
+  <section id="images">
+    <div class="card"><h3>镜像列表</h3><table id="imgTable"></table></div>
+    <div class="card"><h3>下载镜像</h3>
+      <div class="row"><input id="dlUrl" size="46" placeholder="http://console/download?path=images/demo.qcow2"><input id="dlName" placeholder="demo.qcow2" size="18"><button class="act p" onclick="downloadImage()">开始下载</button></div>
+    </div>
+    <div class="card"><h3>其他操作</h3>
+      <div class="row">
+        <button class="act" onclick="rpc('method.image.rollback').then(loadImages)">回滚上一版</button>
+        <button class="act" onclick="rpc('method.image.merge.current.image').then(loadImages)">合并当前差分</button>
+        <button class="act" onclick="rpc('method.image.defrag').then(loadImages)">整理镜像</button>
+      </div>
+      <div class="row"><input id="impPath" size="46" placeholder="U 盘镜像路径，例如 /media/usb/demo.qcow2"><button class="act" onclick="rpc('method.imageImport.import',{path:impPath.value}).then(loadImages)">导入本地镜像</button></div>
+    </div>
+  </section>
+
+  <section id="sync">
+    <div class="card"><h3>同传进度</h3>
+      <table><tr><th>状态</th><td id="syStatus">-</td><th>任务</th><td id="syTask">-</td></tr>
+      <tr><th>镜像</th><td id="syName">-</td><th>进度</th><td id="syProg">0%</td></tr></table>
+      <div class="bar"><i id="syBar"></i></div>
+    </div>
+    <div class="card"><h3>接收镜像</h3>
+      <div class="row"><input id="sySeeds" size="46" placeholder="种子地址（逗号分隔），留空则监听组播"><button class="act p" onclick="syncReceive()">开始接收</button></div>
+      <div class="row"><input id="syGroup" value="239.10.10.10" size="14"><input id="syPort" value="47777" size="6"></div>
+      <div class="row"><button class="act" onclick="rpc('method.image.synchronousTransfer.confirmReceive').then(loadSync)">确认并设为当前镜像</button><button class="act" onclick="rpc('method.image.synchronousTransfer.cancel').then(loadSync)">取消</button></div>
+    </div>
+    <div class="card"><h3>发送镜像</h3>
+      <div class="row"><input id="sySendName" size="28" placeholder="镜像文件名（留空用当前镜像）"><input id="syTargets" size="30" placeholder="目标 ip:端口（逗号分隔），留空则组播"><button class="act" onclick="syncSend()">开始发送</button><button class="act" onclick="rpc('method.image.synchronousTransfer.stopSend').then(loadSync)">停止</button></div>
+    </div>
+  </section>
+
+  <section id="network">
+    <div class="card"><h3>网络状态</h3><table id="netState"></table></div>
+    <div class="card"><h3>网卡</h3><table id="nicTable"></table></div>
+  </section>
+
+  <section id="watermark">
+    <div class="card"><h3>水印</h3>
+      <div class="row"><label><input type="checkbox" id="wmOn"> 启用</label>
+        <input id="wmText" placeholder="水印文字" size="24">
+        <input id="wmWidth" placeholder="宽度" size="5" value="0">
+        <input id="wmOpacity" placeholder="透明度" size="5" value="30"></div>
+      <div class="row"><button class="act p" onclick="saveWatermark()">保存</button></div>
+    </div>
+  </section>
+
+  <section id="settings">
+    <div class="card"><h3>系统信息</h3><table id="sysTable"></table></div>
+    <div class="card"><h3>设备</h3>
+      <div class="row"><input id="devName" placeholder="设备名称" size="24"><button class="act" onclick="renameDevice()">重命名</button></div>
+      <div class="row"><select id="devRole"><option value="student">学生机</option><option value="teacher">教师机</option><option value="standby">备用机</option></select><button class="act" onclick="rpc('method.property.config.set',{key:'device_role',value:devRole.value})">保存角色</button></div>
+      <div class="row"><input id="admPw" type="password" placeholder="管理员密码" size="20"><button class="act" onclick="rpc('method.device.save.admin.pwd',{newAdminPassword:admPw.value})">设置管理员密码</button></div>
+    </div>
+  </section>
+
+  <div class="card"><h3>调用结果</h3><pre id="log">就绪</pre></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function log(v){ $('log').textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); }
+async function rpc(method, params){
+  try {
+    const r = await fetch('/rpc', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({method, params: params || {}})});
+    const j = await r.json();
+    if (j.code !== 0) { log(method + ' 失败: ' + j.message); throw new Error(j.message); }
+    log(method + ' → ' + JSON.stringify(j.data));
+    return j.data;
+  } catch (e) { log(String(e && e.message || e)); throw e; }
+}
+async function api(path){
+  const r = await fetch(path); const j = await r.json(); return j.data;
+}
+function rows(el, pairs){
+  $(el).innerHTML = pairs.filter(p => p).map(([k,v]) => '<tr><th>'+esc(k)+'</th><td>'+esc(v)+'</td></tr>').join('');
+}
+$('nav').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
+  ({overview:loadOverview, images:loadImages, sync:loadSync, network:loadNetwork, watermark:loadWatermark, settings:loadSettings})[b.dataset.t]();
+});
+async function loadOverview(){
+  const d = await api('/api/v1/device'); if (!d) return;
+  $('hMode').textContent = '模式: ' + d.mode; $('hVer').textContent = '版本: ' + d.version; $('hIp').textContent = 'IP: ' + (d.ip || '-');
+  rows('devTable', [['设备名', d.name], ['设备 ID', d.deviceId], ['MAC', d.mac], ['IP', d.ip], ['模式', d.mode], ['活动槽位', d.activeSlot], ['控制台', d.consoleUrl || '-'], ['版本', d.version]]);
+  const k = await api('/api/v1/disk');
+  rows('diskTable', [['数据盘', k.path], ['总容量', k.total], ['可用', k.free], ['镜像数', (k.images || []).length]]);
+}
+async function loadImages(){
+  const d = await rpc('method.image.list');
+  const cur = d.current && d.current.imageAliasName || '';
+  const list = (d.images || []).map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.size)}</td><td>${i.name === cur ? '当前' : ''} <button class="act" onclick="rpc('method.image.switch',{imageAliasName:'${esc(i.name)}'}).then(loadImages)">设为当前</button> <button class="act" onclick="rpc('method.image.set.defaultImage',{versionId:'${esc(i.name)}'})">设为默认</button></td></tr>`).join('');
+  $('imgTable').innerHTML = '<tr><th>文件名</th><th>大小</th><th>操作</th></tr>' + (list || '<tr><td colspan="3" class="muted">暂无镜像</td></tr>');
+  if (cur) $('dlName').placeholder = cur;
+}
+function downloadImage(){ rpc('method.image.downloadImage', {url: dlUrl.value, name: dlName.value}).then(loadImages); }
+async function loadSync(){
+  const d = await rpc('method.image.synchronousTransfer.progress');
+  $('syStatus').textContent = d.status || '-'; $('syTask').textContent = d.taskId || '-';
+  $('syName').textContent = d.name || '-';
+  const p = d.progress || 0; $('syProg').textContent = p + '%'; $('syBar').style.width = p + '%';
+}
+function syncReceive(){ rpc('method.image.synchronousTransfer.receive', {seeds: sySeeds.value.split(',').map(s => s.trim()).filter(Boolean), group: syGroup.value, port: Number(syPort.value) || 47777}).then(loadSync); }
+function syncSend(){ rpc('method.image.synchronousTransfer.startSend', {name: sySendName.value, targets: syTargets.value.split(',').map(s => s.trim()).filter(Boolean)}).then(loadSync); }
+async function loadNetwork(){
+  const st = await rpc('method.system.networkState');
+  rows('netState', [['本机 IP', st.localIp], ['状态', st.localIpState], ['服务器可达', st.serverState], ['质量等级', st.qualityLevel]]);
+  const cfg = await rpc('method.system.getNetworkConfig');
+  $('nicTable').innerHTML = '<tr><th>网卡</th><th>类型</th><th>IP</th><th>掩码</th><th>MAC</th></tr>' + (cfg.nics || []).map(n => `<tr><td>${esc(n.netcard)}</td><td>${esc(n.manual && n.manual.type)}</td><td>${esc(n.manual && n.manual.ip)}</td><td>${esc(n.manual && n.manual.netmask)}</td><td>${esc(n.manual && n.manual.mac)}</td></tr>`).join('');
+}
+async function loadWatermark(){
+  const d = await rpc('method.screenWatermark.getInfos'); const w = d.watermark || {};
+  $('wmOn').checked = !!w.enabled; $('wmText').value = w.text || ''; $('wmWidth').value = w.width || 0; $('wmOpacity').value = w.opacity || 0;
+}
+function saveWatermark(){ rpc('method.screenWatermark.setSwitch', {enable: wmOn.checked, text: wmText.value, width: Number(wmWidth.value) || 0, opacity: Number(wmOpacity.value) || 0}).then(loadWatermark); }
+async function loadSettings(){
+  const s = await rpc('method.sysInfo');
+  $('devName').value = s.deviceName || '';
+  rows('sysTable', [['设备名', s.deviceName], ['设备 ID', s.deviceId], ['型号', s.deviceModel], ['序列号', s.serialNumber], ['CPU', s.cpu], ['内存', s.memoryCapacity], ['磁盘容量', s.diskCapacity], ['已用', s.diskUsed], ['IP', s.lanIP], ['MAC', s.lanMac], ['版本', s.versionInfo]]);
+}
+function renameDevice(){ rpc('method.device.rename', {name: devName.value}).then(loadSettings); }
+loadOverview();
+setInterval(() => { if ($('sync').classList.contains('on')) loadSync(); }, 1000);
+</script>
+</body>
+</html>

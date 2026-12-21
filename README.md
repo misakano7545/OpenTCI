@@ -210,6 +210,7 @@ sudo -E env OTCI_VERSION=2.6.1 bash build/server-system/build.sh
 - **终端指令常驻连接**：控制台按设备 IP 维护到 GuestTool `:12377/signal` 的持久 WebSocket 连接池，`POST /api/devices/command` 同步下发并等待终端应答（5 秒超时），结果写入返回项（`delivered`、`method`、`result`/`message`）与审计；端口可用 `OTCI_DEVICE_SIGNAL_PORT` 覆盖。`/api/device/net-refresh` 与 `/api/device/clear-tci-recyclebin` 也走同一连接真实下发 `method.device.net.refresh` / `method.device.clear.tci.recyclebin`。
 - **控制台图形界面**：`internal/console/web/index.html` 为密码登录页 + 首次初始化向导（系统概述 → 设置管理员密码 → 完成，写入用户偏好 `setupDone`）+ 管理界面（概览/终端/分组/镜像/计划策略/网络服务/用户与角色/审计/系统设置，全部对接真实 API）。`/console` 也可直达管理界面。
 - **安装界面（Live ISO）**：未检测到 `/etc/otci/installed` 时控制台 `GET /` 返回安装向导 `internal/console/web/install.html`：从 `/sys/block` 列出整盘 → 确认清空提示 → 调用 `otci-install --yes /dev/sdX` 异步执行并轮询 `/install/api/status` 实时日志 → 完成后 `/install/api/reboot` 重启；接口 `/install/api/{disks,status,start,reboot}` 位于路由表之外、无需登录，安装完成后返回 409。
+- **GuestTool 对齐原厂范围**：RE 清单 116 个 `method.*` 全部显式实现（未知方法报错）；`method.image.synchronousTransfer.*` 接 `internal/transfer` 实现终端间同传（HTTP 分片种子/UDP 组播，`confirmReceive` 切为当前镜像）；内嵌 Web UI（`http://127.0.0.1:39601/`：首页/镜像/同传/网络/水印/系统设置，走 `/rpc`）；Windows 客机侧以 `GOOS=windows` 构建并提供 `build/guesttool/install-windows.ps1`，CI `windows-agent` job 实跑（`WINDOWS-AGENT-OK`）。
 
 ## 安全说明
 

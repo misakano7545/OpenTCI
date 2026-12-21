@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,7 @@ type Config struct {
 func DefaultConfig() Config {
 	host, _ := os.Hostname()
 	mode := ResolveMode()
+	dataDir, diskDir, configDir, cowDir := defaultGuestDirs()
 	signalAddr := os.Getenv("OTCI_GT_SIGNAL_ADDR")
 	if signalAddr == "" {
 		if mode == ModeStandalone {
@@ -53,10 +55,10 @@ func DefaultConfig() Config {
 		}
 	}
 	return Config{
-		DataDir:            common.Env("OTCI_GT_DATA_DIR", "/var/lib/otci-guesttool"),
-		DiskDir:            common.Env("OTCI_GT_DISK_DIR", "/mnt/disk"),
-		ConfigDir:          common.Env("OTCI_GT_CONFIG_DIR", "/mnt/disk/config"),
-		CowDir:             common.Env("OTCI_GT_COW_DIR", "/cow"),
+		DataDir:            common.Env("OTCI_GT_DATA_DIR", dataDir),
+		DiskDir:            common.Env("OTCI_GT_DISK_DIR", diskDir),
+		ConfigDir:          common.Env("OTCI_GT_CONFIG_DIR", configDir),
+		CowDir:             common.Env("OTCI_GT_COW_DIR", cowDir),
 		HTTPAddr:           common.Env("OTCI_GT_HTTP_ADDR", "127.0.0.1:39601"),
 		SignalAddr:         signalAddr,
 		AbilityAddr:        common.Env("OTCI_GT_ABILITY_ADDR", "127.0.0.1:39602"),
@@ -83,11 +85,19 @@ type Agent struct {
 	mu         sync.Mutex
 	efiCache   map[string]string
 	startedAt  time.Time
+
+	syncMu        sync.Mutex
+	syncCtxCancel context.CancelFunc
+	syncID        string
 }
 
 // New creates an Agent and initializes its data directories.
 func New(cfg Config) (*Agent, error) {
-	for _, d := range []string{cfg.DataDir, filepath.Join(cfg.DataDir, "state"), cfg.DiskDir, cfg.ConfigDir, cfg.CowDir, "/run/otci"} {
+	dirs := []string{cfg.DataDir, filepath.Join(cfg.DataDir, "state"), cfg.DiskDir, cfg.ConfigDir, cfg.CowDir}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/run/otci")
+	}
+	for _, d := range dirs {
 		_ = os.MkdirAll(d, 0o755)
 	}
 	db, err := common.OpenSQLite(filepath.Join(cfg.DataDir, "software_activity.db"))
@@ -268,36 +278,6 @@ func (a *Agent) readNameFile() string {
 	return strings.TrimSpace(string(b))
 }
 
-func cpuModel() string {
-	b, err := os.ReadFile("/proc/cpuinfo")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(strings.ToLower(line), "model name") || strings.HasPrefix(line, "Hardware") {
-			if i := strings.Index(line, ":"); i >= 0 {
-				return strings.TrimSpace(line[i+1:])
-			}
-		}
-	}
-	return ""
-}
-
-func memoryBytes() int64 {
-	b, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "MemTotal:") {
-			var kb int64
-			fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(line, "MemTotal:")), "%d", &kb)
-			return kb * 1024
-		}
-	}
-	return 0
-}
-
 // ---------- HTTP handlers ----------
 
 type rpcError struct {
@@ -380,9 +360,16 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 	case "method.device.set.hide.drive":
 		_ = a.writeState("hide-drive.json", map[string]any{"markId": common.Str(params, "markId"), "versionId": common.Str(params, "versionId"), "driveLetter": common.Str(params, "driveLetter"), "at": common.Now()})
 		return map[string]any{"success": true, "accepted": true}, nil
+	case "method.device.save.admin.pwd":
+		pw := common.FirstNonEmpty(common.Str(params, "newAdminPassword"), common.Str(params, "password"), common.Str(params, "adminPassword"))
+		if pw == "" {
+			return map[string]any{"success": true, "saved": false}, nil
+		}
+		_ = a.writeState("admin-pwd.json", map[string]any{"hash": common.HashPassword(pw), "at": common.Now()})
+		return map[string]any{"success": true, "saved": true}, nil
 	case "method.device.set.screen.resolution", "method.device.set.screen.sign",
 		"method.device.handup",
-		"method.device.save.admin.pwd", "method.device.save.device.code", "method.feature.lockDevice",
+		"method.device.save.device.code", "method.feature.lockDevice",
 		"method.device.revertHostOS", "method.device.net.refresh", "method.device.net.refresh.current",
 		"method.system.switchOS":
 		_ = a.writeState("last-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
@@ -471,10 +458,8 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		total := diskTotal(a.cfg.DiskDir)
 		return map[string]any{"size": total, "usedSize": total - diskFree(a.cfg.DiskDir)}, nil
 	}
-	if strings.HasPrefix(method, "method.") {
-		// Compatibility fallback: record the call so the console can observe delivery.
-		_ = a.writeState("last-method.json", map[string]any{"method": method, "params": params, "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true, "method": method}, nil
+	if h, ok := extraMethods[method]; ok {
+		return h(a, params)
 	}
 	return nil, fmt.Errorf("unknown method: %s", method)
 }
@@ -492,10 +477,25 @@ func (a *Agent) systemAction(name, command string) (map[string]any, error) {
 	if !a.cfg.AllowSystemActions {
 		return map[string]any{"success": true, "accepted": true, "executed": false, "dryRun": true}, nil
 	}
-	if err := runCommand(command); err != nil {
+	if err := runSystemCommand(command); err != nil {
 		return nil, err
 	}
 	return map[string]any{"success": true, "executed": true}, nil
+}
+
+// defaultGuestDirs uses ProgramData on a Windows guest and the FHS paths on
+// the Linux desktop host.
+func defaultGuestDirs() (data, disk, cfg, cow string) {
+	if runtime.GOOS == "windows" {
+		base := os.Getenv("ProgramData")
+		if base == "" {
+			base = `C:\ProgramData`
+		}
+		data = filepath.Join(base, "OpenTCI", "guesttool")
+		disk = filepath.Join(data, "disk")
+		return data, disk, filepath.Join(disk, "config"), filepath.Join(data, "cow")
+	}
+	return "/var/lib/otci-guesttool", "/mnt/disk", "/mnt/disk/config", "/cow"
 }
 
 func (a *Agent) doRestore(params map[string]any) (map[string]any, error) {
@@ -610,6 +610,7 @@ func (a *Agent) localMux() http.Handler {
 		}
 		common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": res})
 	})
+	mux.Handle("/", guestWebHandler())
 	return mux
 }
 
@@ -666,31 +667,8 @@ func (a *Agent) abilityMux() http.Handler {
 }
 
 func (a *Agent) hSoftwareInfo(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("software")
-	if name == "" {
-		name = r.URL.Query().Get("softwareName")
-	}
-	version := r.URL.Query().Get("version")
-	q := `SELECT name,version,COALESCE(path,'') FROM software WHERE (?='' OR name=?)`
-	args := []any{name, name}
-	if version != "" {
-		q += ` AND version=?`
-		args = append(args, version)
-	}
-	rows, err := a.db.Query(q, args...)
-	if err != nil {
-		common.WriteJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "message": err.Error()})
-		return
-	}
-	defer rows.Close()
-	items := []map[string]any{}
-	for rows.Next() {
-		var n, v, p string
-		if rows.Scan(&n, &v, &p) == nil {
-			items = append(items, map[string]any{"software": n, "softwareName": n, "version": v, "path": p})
-		}
-	}
-	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": items})
+	name := common.FirstNonEmpty(r.URL.Query().Get("software"), r.URL.Query().Get("softwareName"))
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": a.softwareRows(name, r.URL.Query().Get("version"))})
 }
 
 func (a *Agent) hSoftwareIcon(w http.ResponseWriter, r *http.Request) {
@@ -714,8 +692,7 @@ func svgEscape(s string) string {
 }
 
 func (a *Agent) hBootSoftware(w http.ResponseWriter, r *http.Request) {
-	rows := a.querySoftware()
-	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": map[string]any{"bootId": a.currentBootID(), "software": rows}})
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": a.bootSoftwareData()})
 }
 
 func (a *Agent) querySoftware() []map[string]any {
@@ -743,19 +720,7 @@ func (a *Agent) currentBootID() int64 {
 }
 
 func (a *Agent) hBootFetch(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(`SELECT id,boot_at,COALESCE(reason,'') FROM boot ORDER BY id DESC LIMIT 50`)
-	items := []map[string]any{}
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var id int64
-			var at, reason string
-			if rows.Scan(&id, &at, &reason) == nil {
-				items = append(items, map[string]any{"bootId": id, "bootAt": at, "reason": reason})
-			}
-		}
-	}
-	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": items})
+	common.WriteJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "ok", "data": a.bootRows()})
 }
 
 func (a *Agent) hActivity(w http.ResponseWriter, r *http.Request) {

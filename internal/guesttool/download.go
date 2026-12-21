@@ -32,9 +32,25 @@ const (
 )
 
 var (
-	dlClient   = &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 20 * time.Second, MaxIdleConnsPerHost: dlWorkers + 1}}
-	errNoRange = errors.New("source does not honor Range requests")
+	dlClient    = &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 20 * time.Second, MaxIdleConnsPerHost: dlWorkers + 1}}
+	errNoRange  = errors.New("source does not honor Range requests")
+	errCanceled = errors.New("transfer cancelled")
 )
+
+// cancelled reports whether a cancel marker was dropped for this transfer.
+func (a *Agent) cancelled(id string) bool {
+	return common.PathExists(a.statePath("cancel-" + filepath.Base(id)))
+}
+
+// cancelTransfer aborts a running transfer by id (method.image.interruptTransfer,
+// method.transfer.progress.cancel, method.imageImport.cancel).
+func (a *Agent) cancelTransfer(id string) map[string]any {
+	if id == "" {
+		return map[string]any{"success": false, "error": "transferId required"}
+	}
+	_ = common.AtomicWriteFile(a.statePath("cancel-"+filepath.Base(id)), []byte(common.Now()), 0o644)
+	return map[string]any{"success": true, "cancelled": true, "transferId": id}
+}
 
 func (a *Agent) downloadImage(params map[string]any) (map[string]any, error) {
 	primary := common.FirstNonEmpty(common.Str(params, "url"), common.Str(params, "downloadUrl"))
@@ -176,17 +192,22 @@ func (a *Agent) runTransfer(id, kind, primary, source, name, want string, extra 
 	var total, n int64 = -1, 0
 	var sum string
 	var err error
+	// A non-nil error from progress aborts the transfer (cancel marker).
+	progress := func(done int64) error {
+		if a.cancelled(id) {
+			return errCanceled
+		}
+		state("running", map[string]any{"bytes": done, "total": total})
+		return nil
+	}
 	if kind == "import" {
 		total = fileSize(source)
 		state("running", map[string]any{"bytes": int64(0), "total": total})
-		n, sum, err = copyFile(source, part, func(done int64) {
-			state("running", map[string]any{"bytes": done, "total": total})
-		})
+		n, sum, err = copyFile(source, part, progress)
 	} else {
 		sources := uniqSources(append([]string{primary}, extra...))
 		total = probeTotal(sources)
 		state("running", map[string]any{"bytes": int64(0), "total": total})
-		progress := func(done int64) { state("running", map[string]any{"bytes": done, "total": total}) }
 		if total > dlChunkSize {
 			n, sum, err = fetchChunks(sources, part, total, progress)
 			if errors.Is(err, errNoRange) {
@@ -198,6 +219,13 @@ func (a *Agent) runTransfer(id, kind, primary, source, name, want string, extra 
 		}
 	}
 	if err != nil {
+		if errors.Is(err, errCanceled) {
+			_ = os.Remove(part)
+			cleanupChunks(part)
+			_ = os.Remove(a.statePath("cancel-" + id))
+			state("cancelled", map[string]any{"bytes": n, "total": total})
+			return
+		}
 		fail(err, map[string]any{"bytes": n, "total": total})
 		return
 	}
@@ -238,7 +266,7 @@ func uniqSources(list []string) []string {
 }
 
 // copyFile streams src to dst, hashing as it goes and reporting progress.
-func copyFile(src, dst string, progress func(int64)) (int64, string, error) {
+func copyFile(src, dst string, progress func(int64) error) (int64, string, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, "", err
@@ -263,7 +291,10 @@ func copyFile(src, dst string, progress func(int64)) (int64, string, error) {
 			n += int64(r)
 			if time.Since(last) > 300*time.Millisecond {
 				last = time.Now()
-				progress(n)
+				if perr := progress(n); perr != nil {
+					out.Close()
+					return n, "", perr
+				}
 			}
 		}
 		if er == io.EOF {
@@ -277,7 +308,9 @@ func copyFile(src, dst string, progress func(int64)) (int64, string, error) {
 	if err := out.Close(); err != nil {
 		return n, "", err
 	}
-	progress(n)
+	if err := progress(n); err != nil {
+		return n, "", err
+	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
@@ -316,7 +349,7 @@ func probeTotal(sources []string) int64 {
 
 // fetchStream downloads from the first working source as one stream, resuming
 // an existing .part with a Range request when the server supports it.
-func fetchStream(sources []string, part string, progress func(int64)) (int64, string, error) {
+func fetchStream(sources []string, part string, progress func(int64) error) (int64, string, error) {
 	var lastErr error = errors.New("no sources")
 	for _, src := range sources {
 		n, sum, err := fetchOneStream(src, part, progress)
@@ -328,7 +361,7 @@ func fetchStream(sources []string, part string, progress func(int64)) (int64, st
 	return 0, "", lastErr
 }
 
-func fetchOneStream(src, part string, progress func(int64)) (int64, string, error) {
+func fetchOneStream(src, part string, progress func(int64) error) (int64, string, error) {
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return 0, "", err
@@ -390,7 +423,9 @@ func fetchOneStream(src, part string, progress func(int64)) (int64, string, erro
 			done += int64(r)
 			if time.Since(last) > 300*time.Millisecond {
 				last = time.Now()
-				progress(done)
+				if perr := progress(done); perr != nil {
+					return done, "", perr
+				}
 			}
 		}
 		if er == io.EOF {
@@ -403,7 +438,9 @@ func fetchOneStream(src, part string, progress func(int64)) (int64, string, erro
 	if err := f.Sync(); err != nil {
 		return done, "", err
 	}
-	progress(done)
+	if err := progress(done); err != nil {
+		return done, "", err
+	}
 	return done, hex.EncodeToString(h.Sum(nil)), nil
 }
 
@@ -411,7 +448,7 @@ func fetchOneStream(src, part string, progress func(int64)) (int64, string, erro
 // dlWorkers goroutines (each chunk may come from any source, retried on
 // failure) and keeps finished chunks as <part>.<index> so an interrupted
 // transfer resumes without re-fetching completed chunks.
-func fetchChunks(sources []string, part string, total int64, progress func(int64)) (int64, string, error) {
+func fetchChunks(sources []string, part string, total int64, progress func(int64) error) (int64, string, error) {
 	nChunks := (total + dlChunkSize - 1) / dlChunkSize
 	var next, done int64
 	ctx, cancel := context.WithCancel(context.Background())
@@ -427,8 +464,11 @@ func fetchChunks(sources []string, part string, total int64, progress func(int64
 		cancel()
 	}
 	report := func(bytes int64) {
+		if err := progress(atomic.LoadInt64(&done) + bytes); err != nil {
+			setErr(err)
+			return
+		}
 		atomic.AddInt64(&done, bytes)
-		progress(atomic.LoadInt64(&done))
 	}
 	// Count chunks left by an earlier attempt.
 	for i := int64(0); i < nChunks; i++ {

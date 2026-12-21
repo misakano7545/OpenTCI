@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -13,6 +14,19 @@ func base64Encode(b []byte) string { return base64.StdEncoding.EncodeToString(b)
 func runCommand(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	return cmd.Run()
+}
+
+// runSystemCommand maps the unix reboot/poweroff verbs to shutdown.exe.
+func runSystemCommand(command string) error {
+	if runtime.GOOS == "windows" {
+		switch command {
+		case "reboot":
+			return runCommand("shutdown", "/r", "/t", "0")
+		case "poweroff":
+			return runCommand("shutdown", "/s", "/t", "0")
+		}
+	}
+	return runCommand(command)
 }
 
 func diskTotal(path string) int64 {

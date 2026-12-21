@@ -65,6 +65,10 @@
 - **真机验收脚本**：`build/vmtest/hw-acceptance.sh` 在目标物理机上检查固件/efivarfs/kexec/nbd/无 hypervisor/网卡/多级差分链并输出 `HW-ACCEPTANCE-OK`。
 - **离线可用检查**：`Test VM` 的 `desktop-checks.sh` 在 standalone + 不可达控制台地址下启动 GuestTool 并验证本地 API（`OFFLINE-LOCAL-OK`）。
 - **内容与方法**：`docs/adr/0001`–`0006` 记录终端引导边界、下发协议、双模式语义、管理面/计算面分离、版本回滚、安全基线。
+- **GuestTool 方法全覆盖**：RE 清单 116 个 `method.*` 全部显式实现（`internal/guesttool/{agent.go,observed.go,re_methods.go,methods_extra.go}`），移除 `method.*` 兼容兜底；`TestREMethodConformance` 逐个回放；新增单测 `TestExtraMethodTable`（水印/USB/管理员密码/导出/U 盘/属性批量）与 `TestSyncReceiveFromSeedAndConfirm`、`TestImageDownloadCancel`。
+- **终端间同传（P2P）**：`method.image.synchronousTransfer.*` 接 `internal/transfer`（HTTP 分片种子 `seeds` 或 UDP 组播 239.10.10.10:47777），接收入盘后 `confirmReceive` 设为当前镜像并置 `BootGuestOS=1`；`startSend`/`stopSend` 组播或单播发送；`TestSyncReceiveFromSeedAndConfirm` 用真实 HTTP 种子验证接收入盘与切换。
+- **GuestTool 内置 Web UI**：`internal/guesttool/web/index.html` 内嵌于 `:39601/`（首页/镜像/同传/网络/水印/系统设置，走 `/rpc`）；Test VM `desktop-checks.sh` 断言 `GET /` 与 `/rpc` 调用（`GUESTWEB-OK`）。
+- **Windows 客机侧 Agent**：`GOOS=windows` 构建（含 `install-windows.ps1`），`%ProgramData%` 默认目录、kernel32 磁盘/内存查询、`shutdown.exe` 重启关机；CI `windows-agent` job 在 `windows-latest` 上实跑并输出 `WINDOWS-AGENT-OK`；本机 Windows 11 实测 `/health`、`/api/v1/device`（diskSize 161 GB）、`/`（200，12716 B）与 `/rpc`。
 
 仍受限、无法在本机/CI 覆盖的部分：
 
