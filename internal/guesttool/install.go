@@ -70,6 +70,10 @@ func installDisks() []map[string]any {
 // imageMakerSource finds the block device to convert: on the installed system
 // the root partition, on the live medium the boot device (the ISO/stick).
 func imageMakerSource() string {
+	// live medium first: the cdrom is the thing to image
+	if _, err := os.Stat("/sys/block/sr0"); err == nil {
+		return "/dev/sr0"
+	}
 	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
 	if err == nil {
 		src := strings.TrimSpace(string(out))
@@ -258,11 +262,14 @@ func imageMakerDest(usbPart string) string {
 		return filepath.Join(mnt, usbImageName(mnt))
 	}
 	if out, err := exec.Command("mount", usbPart, mnt).CombinedOutput(); err != nil {
-		// already mounted or unsupported fs: try rw remount via udevil-style fallback
-		if out2, err2 := exec.Command("mount", "-o", "remount,rw", usbPart, mnt).CombinedOutput(); err2 != nil {
-			_ = out
-			_ = out2
-			return ""
+		// busybox mount can't probe ext4 (blkid quirk): retry with explicit type
+		if out2, err2 := exec.Command("mount", "-t", "ext4", usbPart, mnt).CombinedOutput(); err2 != nil {
+			if out3, err3 := exec.Command("mount", "-o", "remount,rw", usbPart, mnt).CombinedOutput(); err3 != nil {
+				_ = out
+				_ = out2
+				_ = out3
+				return ""
+			}
 		}
 	}
 	return filepath.Join(mnt, usbImageName(mnt))
