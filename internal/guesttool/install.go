@@ -94,6 +94,11 @@ func (a *Agent) installHandler(w http.ResponseWriter, r *http.Request) {
 		a.installOp(w, r)
 		return
 	}
+	// like the original: the installer entry only exists on live media
+	if common.PathExists("/etc/otci/installed") && r.URL.Path != "/install/op" {
+		http.Redirect(w, r, "/shell", http.StatusFound)
+		return
+	}
 	b := a.brand()
 	esc := html.EscapeString
 	a.instMu.Lock()
