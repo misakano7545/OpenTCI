@@ -70,8 +70,9 @@ func TestVncTokenGate(t *testing.T) {
 	if err == nil || (resp != nil && resp.StatusCode != http.StatusForbidden) {
 		t.Fatalf("dial without token: err=%v resp=%v", err, resp)
 	}
-	// page without token redirects to the settings card
-	resp2, err := http.Get(srv.URL + "/vnc")
+	// page without token redirects to the settings card (don't follow)
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp2, err := c.Get(srv.URL + "/vnc")
 	if err != nil {
 		t.Fatal(err)
 	}
