@@ -93,6 +93,10 @@ func (a *Agent) vncHandler(w http.ResponseWriter, r *http.Request) {
 		http.StripPrefix("/vnc/", guestWebHandler()).ServeHTTP(w, r)
 		return
 	}
+	if !a.vncAuth(r) {
+		http.Redirect(w, r, "/shell?view=vnc", http.StatusFound)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>远程协助</title>
 <style>body{margin:0;background:#0b1220;color:#e8f0ff;font-family:sans-serif;display:flex;flex-direction:column;height:100vh}#bar{padding:6px 12px;font-size:13px;color:#9db6e0;display:flex;gap:14px;align-items:center}#st{color:#fbbf24}</style></head><body>
