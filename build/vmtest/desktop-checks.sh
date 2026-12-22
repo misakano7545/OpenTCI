@@ -46,7 +46,10 @@ curl -sf -X POST http://127.0.0.1:39611/rpc -d '{"method":"method.image.list"}' 
 curl -sf -X POST http://127.0.0.1:39611/rpc -d '{"method":"method.deviceCode.edit","params":{"deviceCode":"0042"}}' | grep -q '0042'
 echo "GUESTWEB-OK"
 echo "== GUI installer page (live medium)"
-curl -sf http://127.0.0.1:39601/install | grep -q '/dev/sda'
+curl -sf http://127.0.0.1:39601/install | grep -q '安装云桌面系统'
+curl -sf http://127.0.0.1:39601/install | grep -q '制作系统镜像'
+curl -sf "http://127.0.0.1:39601/install?view=disks" | grep -q '/dev/sda'
+curl -sf "http://127.0.0.1:39601/install?view=image" | grep -q '制作系统镜像'
 curl -sf "http://127.0.0.1:39601/install?confirm=sda" | grep -q '确认安装'
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:39601/install/op?op=start&disk=notadisk')" = 400
 echo "INSTALL-WEB-OK"
