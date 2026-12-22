@@ -56,7 +56,18 @@ func NewSender(group string, port int, targets []string) (*Sender, error) {
 		port = 47777
 	}
 	s := &Sender{Group: group, Port: port, Targets: targets, Repeats: 1, ChunkSize: 1200}
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	host := net.IPv4zero
+	allLoopback := true
+	for _, tgt := range targets {
+		if h, _, err := net.SplitHostPort(tgt); err != nil || h != "127.0.0.1" {
+			allLoopback = false
+			break
+		}
+	}
+	if len(targets) > 0 && allLoopback {
+		host = net.IPv4(127, 0, 0, 1) // loopback-only send: no Windows firewall prompt
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: host})
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +249,13 @@ func Listen(group string, port int, dir string) (*Receiver, error) {
 		}
 		conn, err = net.ListenMulticastUDP("udp4", nil, &net.UDPAddr{IP: ip, Port: port})
 	} else {
-		conn, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: port})
+		host := net.IPv4zero
+		if port <= 0 {
+			// test path (port 0, no group): bind loopback so Windows doesn't pop
+			// the firewall prompt for wildcard binds
+			host = net.IPv4(127, 0, 0, 1)
+		}
+		conn, err = net.ListenUDP("udp4", &net.UDPAddr{IP: host, Port: port})
 	}
 	if err != nil {
 		return nil, err
