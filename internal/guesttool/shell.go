@@ -51,6 +51,12 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 		restore = "还原"
 	}
 	seat, _ := info["deviceCode"].(string)
+	if seat == "" {
+		var dc map[string]any
+		if a.readState("device-code.json", &dc) {
+			seat, _ = dc["deviceCode"].(string)
+		}
+	}
 	view := r.URL.Query().Get("view")
 
 	images := a.listImages()
