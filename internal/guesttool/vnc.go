@@ -6,12 +6,13 @@ package guesttool
 import (
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-const vncTarget = "127.0.0.1:5900"
+var vncTarget = "127.0.0.1:5900"
 
 var vncUpgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
@@ -64,6 +65,10 @@ func vncProxyWS(w http.ResponseWriter, r *http.Request) bool {
 func (a *Agent) vncHandler(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/vnc/ws" {
 		vncProxyWS(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/vnc/novnc/") {
+		http.StripPrefix("/vnc/", guestWebHandler()).ServeHTTP(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
