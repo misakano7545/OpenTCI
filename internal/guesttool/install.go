@@ -116,7 +116,56 @@ func usbTargets() []map[string]any {
 			out = append(out, map[string]any{"name": part, "size": bytesLabel(sectors * 512)})
 		}
 	}
+	if len(out) == 0 {
+		// fallback: some environments (VMware virtual disks) never set removable=1;
+		// offer partitions of any disk except the one the root filesystem lives on
+		root := rootDisk()
+		for _, e := range entries {
+			n := e.Name()
+			if !diskNameRe.MatchString(n) || n == root {
+				continue
+			}
+			subs, _ := os.ReadDir(filepath.Join(sysBlockDir(), n))
+			hasPart := false
+			for _, sub := range subs {
+				part := sub.Name()
+				if !strings.HasPrefix(part, n) {
+					continue
+				}
+				hasPart = true
+				var sectors int64
+				_, _ = fmt.Sscanf(readTrim(filepath.Join(sysBlockDir(), n, part, "size")), "%d", &sectors)
+				if sectors > 0 {
+					out = append(out, map[string]any{"name": part, "size": bytesLabel(sectors * 512)})
+				}
+			}
+			if !hasPart { // whole-disk target (no partition table): offer the disk itself
+				var sectors int64
+				_, _ = fmt.Sscanf(readTrim(filepath.Join(sysBlockDir(), n, "size")), "%d", &sectors)
+				if sectors > 0 {
+					out = append(out, map[string]any{"name": n, "size": bytesLabel(sectors * 512)})
+				}
+			}
+		}
+	}
 	return out
+}
+
+// rootDisk returns the disk holding the root filesystem ("sda" from /dev/sda3).
+func rootDisk() string {
+	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
+	if err != nil {
+		return ""
+	}
+	src := strings.TrimSpace(string(out))
+	if i := strings.LastIndexAny(src, "0123456789"); i > len("/dev/sd") {
+		base := src[:i]
+		for len(base) > 0 && base[len(base)-1] >= '0' && base[len(base)-1] <= '9' {
+			base = base[:len(base)-1]
+		}
+		return strings.TrimPrefix(base, "/dev/")
+	}
+	return ""
 }
 
 func bytesLabel(n int64) string {
@@ -286,6 +335,33 @@ func usbImageName(mnt string) string {
 	return name
 }
 
+// imageSizes returns (needed bytes estimate, available bytes). Needed = full
+// source size (conservative); qcow2 is sparse so the real usage is smaller.
+func imageSizes(src, dir string) (int64, int64) {
+	var need int64
+	if fi, err := os.Stat(src); err == nil && !fi.Mode().IsRegular() {
+		// block device: /sys/class/block/<name>/size
+		base := filepath.Base(src)
+		var sectors int64
+		fmt.Sscanf(readTrim("/sys/class/block/"+base+"/size"), "%d", &sectors)
+		need = sectors * 512
+	} else if fi, err := os.Stat(src); err == nil {
+		need = fi.Size()
+	}
+	var have int64
+	out, err := exec.Command("df", "-B1", dir).Output()
+	if err == nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) == 2 {
+			f := strings.Fields(lines[1])
+			if len(f) >= 4 {
+				fmt.Sscanf(f[3], "%d", &have)
+			}
+		}
+	}
+	return need, have
+}
+
 // writeImageMeta adds the markId/versionId sidecar like image_meta_tool does.
 func (a *Agent) writeImageMeta(qcow2 string) {
 	meta := map[string]any{
@@ -342,6 +418,10 @@ func (a *Agent) installOp(w http.ResponseWriter, r *http.Request) {
 		dst := imageMakerDest(usb)
 		if dst == "" {
 			http.Error(w, "cannot mount USB target", http.StatusBadRequest)
+			return
+		}
+		if need, have := imageSizes(src, filepath.Dir(dst)); need > have {
+			http.Error(w, fmt.Sprintf("U 盘剩余空间不足：需要约 %s，可用 %s（qcow2 稀疏，实际占用≈源已用空间，但保险按满盘校验）", bytesLabel(need), bytesLabel(have)), http.StatusBadRequest)
 			return
 		}
 		a.instMu.Lock()
