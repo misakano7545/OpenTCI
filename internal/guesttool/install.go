@@ -252,8 +252,11 @@ func imageMakerUSB() string {
 // imageMakerDest mounts the USB partition and returns the qcow2 destination
 // path, deduping names like the original (name.qcow2, name(1).qcow2, ...).
 func imageMakerDest(usbPart string) string {
-	mnt := "/mnt/usbimg"
+	mnt := common.Env("OTCI_USB_IMG_DIR", "/mnt/usbimg")
 	_ = os.MkdirAll(mnt, 0o755)
+	if os.Getenv("OTCI_USB_IMG_DIR") != "" { // test/simulated mount
+		return filepath.Join(mnt, usbImageName(mnt))
+	}
 	if out, err := exec.Command("mount", usbPart, mnt).CombinedOutput(); err != nil {
 		// already mounted or unsupported fs: try rw remount via udevil-style fallback
 		if out2, err2 := exec.Command("mount", "-o", "remount,rw", usbPart, mnt).CombinedOutput(); err2 != nil {
@@ -262,6 +265,10 @@ func imageMakerDest(usbPart string) string {
 			return ""
 		}
 	}
+	return filepath.Join(mnt, usbImageName(mnt))
+}
+
+func usbImageName(mnt string) string {
 	name := "MisakaOS-" + time.Now().Format("20060102150405") + ".qcow2"
 	for i := 1; ; i++ {
 		if _, err := os.Stat(filepath.Join(mnt, name)); err != nil {
@@ -269,7 +276,7 @@ func imageMakerDest(usbPart string) string {
 		}
 		name = fmt.Sprintf("MisakaOS-%s(%d).qcow2", time.Now().Format("20060102150405"), i)
 	}
-	return filepath.Join(mnt, name)
+	return name
 }
 
 // writeImageMeta adds the markId/versionId sidecar like image_meta_tool does.
