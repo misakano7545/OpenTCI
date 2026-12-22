@@ -153,11 +153,23 @@ func usbTargets() []map[string]any {
 
 // rootDisk returns the disk holding the root filesystem ("sda" from /dev/sda3).
 func rootDisk() string {
-	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
-	if err != nil {
-		return ""
+	var src string
+	if b, err := os.ReadFile("/proc/mounts"); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 2 && f[1] == "/" && strings.HasPrefix(f[0], "/dev/") && !strings.Contains(f[0], "loop") {
+				src = f[0]
+				break
+			}
+		}
 	}
-	src := strings.TrimSpace(string(out))
+	if src == "" {
+		out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
+		if err != nil {
+			return ""
+		}
+		src = strings.TrimSpace(string(out))
+	}
 	if i := strings.LastIndexAny(src, "0123456789"); i > len("/dev/sd") {
 		base := src[:i]
 		for len(base) > 0 && base[len(base)-1] >= '0' && base[len(base)-1] <= '9' {

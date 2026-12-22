@@ -1,6 +1,7 @@
 package guesttool
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -78,4 +79,39 @@ func TestImageMakerEndToEnd(t *testing.T) {
 	}
 	_ = common.Now
 	_ = httptest.NewServer
+}
+
+func TestImageMakerTooSmallTarget(t *testing.T) {
+	t.Setenv("OTCI_SYS_BLOCK_DIR", fakeSysBlock(t))
+	usb := t.TempDir()
+	t.Setenv("OTCI_USB_IMG_DIR", usb)
+	// sparse source: need >> free space, costs ~nothing on disk.
+	// t.TempDir may sit on a volume where Truncate reserves space, so write one
+	// byte at the far offset on whichever volume has room (scratch dir).
+	vol := `E:\`
+	if _, err := os.Stat(vol); err != nil {
+		vol = os.TempDir()
+	}
+	src := filepath.Join(vol, "otci-huge.raw")
+	f, err := os.Create(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(100 << 30); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+	defer os.Remove(src)
+	t.Setenv("OTCI_IMAGE_SRC", src)
+	a := newTestAgent(t)
+	srv := httptest.NewServer(a.localMux())
+	defer srv.Close()
+	code, body := getBody(t, srv.URL+"/install/op?op=image&usb=/dev/sdb1")
+	if code != http.StatusBadRequest {
+		t.Fatalf("op=image small target = %d, want 400 (%.200s)", code, body)
+	}
+	if !strings.Contains(body, "U 盘剩余空间不足") {
+		t.Fatalf("message missing: %.200s", body)
+	}
 }
