@@ -95,6 +95,7 @@ type Agent struct {
 	instDisk    string
 	instExit    int
 	instStarted time.Time
+	vncSecret   string
 }
 
 // New creates an Agent and initializes its data directories.

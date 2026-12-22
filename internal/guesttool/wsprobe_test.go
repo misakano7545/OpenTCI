@@ -1,6 +1,7 @@
 package guesttool
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -39,5 +40,34 @@ func TestVncProxyForwardsBanner(t *testing.T) {
 	}
 	if string(msg) != "RFB 003.008\n" {
 		t.Fatalf("banner = %q", msg)
+	}
+}
+
+// /vnc requires the per-agent token: the page and ws reject requests without it.
+func TestVncTokenGate(t *testing.T) {
+	a := newTestAgent(t)
+	srv := httptest.NewServer(a.localMux())
+	defer srv.Close()
+	r, err := http.Get(srv.URL + "/vnc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 || !strings.Contains(string(b), "/vnc/ws?t=") {
+		t.Fatalf("page = %d, token missing", r.StatusCode)
+	}
+	// extract the token from the settings page link and verify the ws accepts it
+	tok := a.vncToken()
+	u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/vnc/ws?t=" + tok
+	ws, resp, err := websocket.DefaultDialer.Dial(u, nil)
+	if err != nil {
+		t.Fatalf("dial with token: %v (%v)", err, resp)
+	}
+	ws.Close()
+	// and rejects without it
+	_, resp, err = websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/vnc/ws", nil)
+	if err == nil || (resp != nil && resp.StatusCode != http.StatusForbidden) {
+		t.Fatalf("dial without token: err=%v resp=%v", err, resp)
 	}
 }

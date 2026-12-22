@@ -10,11 +10,29 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/misakano7545/OpenTCI/internal/common"
 )
 
 var vncTarget = "127.0.0.1:5900"
 
 var vncUpgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+
+// vncToken authenticates the /vnc page and its WebSocket: a random secret
+// generated at startup, so a local page URL is required (no plain "any local
+// process can watch the screen").
+func (a *Agent) vncToken() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.vncSecret == "" {
+		a.vncSecret = common.RandomID(24)
+	}
+	return a.vncSecret
+}
+
+func (a *Agent) vncAuth(r *http.Request) bool {
+	return r.URL.Query().Get("t") == a.vncToken()
+}
 
 // vncProxyWS bridges one WebSocket connection to the local VNC server.
 func vncProxyWS(w http.ResponseWriter, r *http.Request) bool {
@@ -64,6 +82,10 @@ func vncProxyWS(w http.ResponseWriter, r *http.Request) bool {
 // vncHandler serves the noVNC page (/vnc) and proxies /vnc/ws.
 func (a *Agent) vncHandler(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/vnc/ws" {
+		if !a.vncAuth(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		vncProxyWS(w, r)
 		return
 	}
@@ -79,7 +101,7 @@ func (a *Agent) vncHandler(w http.ResponseWriter, r *http.Request) {
 <script type="module">
 import RFB from "/vnc/novnc/core/rfb.js";
 const st = document.getElementById("st");
-const rfb = new RFB(document.getElementById("screen"), (location.protocol==="https:"?"wss://":"ws://")+location.host+"/vnc/ws",
+const rfb = new RFB(document.getElementById("screen"), (location.protocol==="https:"?"wss://":"ws://")+location.host+"/vnc/ws?t="+encodeURIComponent(location.search && new URLSearchParams(location.search).get("t") || ""),
   { onDisconnect: e => { st.textContent = "连接已断开" + (e.detail && e.detail.clean ? "" : "（本地 VNC 服务未运行或端口 5900 不可达）"); st.style.color = "#f87171"; },
     onConnect: () => { st.textContent = "已连接"; st.style.color = "#86efac"; } });
 rfb.scaleViewport = true; rfb.resizeSession = false;

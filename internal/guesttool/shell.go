@@ -79,7 +79,7 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 	case "about":
 		body = `<div class="panel"><h2>关于 ` + esc(b.Title) + `</h2><div class="kv"><b>版本</b><span>` + esc(a.cfg.Version) + `</span></div><div class="kv"><b>设备 ID</b><span>` + esc(a.str("deviceId")) + `</span></div><div class="kv"><b>活动槽位</b><span>` + esc(ActiveSlot()) + `</span></div><div class="kv"><b>项目</b><span>github.com/misakano7545/OpenTCI</span></div></div>`
 	case "vnc":
-		body = `<div class="panel"><h2>远程协助</h2><div class="kv"><b>说明</b><span>浏览器内直接查看/操作本机屏幕（noVNC）</span></div><div class="acts" style="margin-top:14px"><a class="btn" href="/vnc">打开远程协助</a><a class="btn ghost" href="/shell">返回</a></div></div>`
+		body = `<div class="panel"><h2>远程协助</h2><div class="kv"><b>说明</b><span>浏览器内直接查看/操作本机屏幕（noVNC）</span></div><div class="acts" style="margin-top:14px"><a class="btn" href="/vnc?t=` + esc(a.vncToken()) + `">打开远程协助</a><a class="btn ghost" href="/shell">返回</a></div></div>`
 	case "import":
 		body = a.importView(esc)
 	case "sync":
