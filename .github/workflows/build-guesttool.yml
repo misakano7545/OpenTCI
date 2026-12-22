@@ -143,8 +143,8 @@ jobs:
             if (-not $rb.data.dryRun) { throw "reboot not dry-run: $($rb | ConvertTo-Json -Depth 5)" }
             $pages = @('/shell', '/shell?view=settings', '/install', '/vnc')
             foreach ($pg in $pages) {
-              $code = (Invoke-WebRequest "http://127.0.0.1:39621$pg" -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue).StatusCode
-              if ($code -ne 200 -and $code -ne 302) { throw "page $pg = $code" }
+              $code = (Invoke-WebRequest "http://127.0.0.1:39621$pg" -UseBasicParsing -SkipHttpErrorCheck).StatusCode
+              if ($code -ne 200) { throw "page $pg = $code" }
             }
             Write-Host "WINDOWS-AGENT-OK disk=$($dev.data.diskSize) mem=$($rpc.data.memoryCapacity) ui=$($ui.StatusCode) syncTask=$($sync.data.taskId) rebootDryRun=true pages=ok"
           } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
