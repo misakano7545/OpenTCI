@@ -48,7 +48,7 @@ func TestVncTokenGate(t *testing.T) {
 	a := newTestAgent(t)
 	srv := httptest.NewServer(a.localMux())
 	defer srv.Close()
-	r, err := http.Get(srv.URL + "/vnc")
+	r, err := http.Get(srv.URL + "/vnc?t=" + a.vncToken())
 	if err != nil {
 		t.Fatal(err)
 	}

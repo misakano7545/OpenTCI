@@ -359,8 +359,9 @@ func TestShellViews(t *testing.T) {
 	if !strings.Contains(body, "镜像同传") || !strings.Contains(body, "空闲") {
 		t.Fatalf("sync view: %s", body[:300])
 	}
-	// noVNC page + embedded assets
-	_, body = getBody(t, srv.URL+"/vnc")
+	// noVNC page + embedded assets (page is token-gated; use the token link)
+	tokv := a.vncToken()
+	_, body = getBody(t, srv.URL+"/vnc?t="+tokv)
 	if !strings.Contains(body, "/vnc/novnc/core/rfb.js") {
 		t.Fatalf("vnc page missing script: %s", body[:200])
 	}
