@@ -42,6 +42,10 @@ func fakeSysBlock(t *testing.T) string {
 	mk("sda", "209715200", "TestDisk", "0")
 	mk("sdb", "1024", "Stick", "1")
 	mk("sr0", "2048", "CDROM", "0")
+	// partition on the USB stick for the image maker target list
+	base := filepath.Join(dir, "sdb", "sdb1")
+	_ = os.MkdirAll(base, 0o755)
+	_ = os.WriteFile(filepath.Join(base, "size"), []byte("1000\n"), 0o644)
 	return dir
 }
 
@@ -67,17 +71,21 @@ func TestInstallGUI(t *testing.T) {
 			t.Errorf("disk page missing %q", want)
 		}
 	}
-	// image maker view
-	_, body = getBody(t, srv.URL+"/install?view=image")
-	for _, want := range []string{"制作系统镜像", "开始制作"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("image view missing %q", want)
-		}
-	}
 	for _, bad := range []string{"/dev/sdb", "sr0"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("install page should not offer %q", bad)
 		}
+	}
+	// image maker view: source + USB target list (sdb is removable)
+	_, body = getBody(t, srv.URL+"/install?view=image")
+	for _, want := range []string{"制作系统镜像", "输出到 U 盘", "/dev/sdb"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("image view missing %q", want)
+		}
+	}
+	// op=image without source/usb is rejected
+	if code, _ := getBody(t, srv.URL+"/install/op?op=image"); code != http.StatusBadRequest {
+		t.Errorf("op=image with no usb should be 400, got %d", code)
 	}
 	if _, body := getBody(t, srv.URL+"/install?confirm=sda"); !strings.Contains(body, "确认安装") || !strings.Contains(body, "不可撤销") {
 		t.Errorf("confirm page missing: %.300s", body)

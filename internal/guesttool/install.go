@@ -67,6 +67,54 @@ func installDisks() []map[string]any {
 	return out
 }
 
+// imageMakerSource finds the block device to convert: on the installed system
+// the root partition, on the live medium the boot device (the ISO/stick).
+func imageMakerSource() string {
+	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
+	if err == nil {
+		src := strings.TrimSpace(string(out))
+		if strings.HasPrefix(src, "/dev/") && !strings.Contains(src, "loop") {
+			return src
+		}
+	}
+	// live: /proc/cmdline boot media (instiso/boot_from or the iso9660 mount)
+	if b, err := os.ReadFile("/proc/mounts"); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 3 && (f[2] == "iso9660" || strings.HasPrefix(f[1], "/cdrom")) && strings.HasPrefix(f[0], "/dev/") {
+				return f[0]
+			}
+		}
+	}
+	return ""
+}
+
+// usbTargets lists partitions of removable disks (the U 盘 to write the image to).
+func usbTargets() []map[string]any {
+	entries, _ := os.ReadDir(sysBlockDir())
+	out := []map[string]any{}
+	for _, e := range entries {
+		n := e.Name()
+		if !diskNameRe.MatchString(n) || readTrim(filepath.Join(sysBlockDir(), n, "removable")) != "1" {
+			continue
+		}
+		subs, _ := os.ReadDir(filepath.Join(sysBlockDir(), n))
+		for _, sub := range subs {
+			part := sub.Name()
+			if !strings.HasPrefix(part, n) {
+				continue
+			}
+			var sectors int64
+			_, _ = fmt.Sscanf(readTrim(filepath.Join(sysBlockDir(), n, part, "size")), "%d", &sectors)
+			if sectors == 0 {
+				continue
+			}
+			out = append(out, map[string]any{"name": part, "size": bytesLabel(sectors * 512)})
+		}
+	}
+	return out
+}
+
 func bytesLabel(n int64) string {
 	if n >= 1<<30 {
 		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
@@ -157,12 +205,22 @@ func (a *Agent) installHandler(w http.ResponseWriter, r *http.Request) {
 			body = `<div class="panel"><h2>正在制作系统镜像</h2><div class="prog"><i></i></div><div class="ptext">正在把安装介质复制到数据盘 …<span class="muted">已用时 ` + itoa(int(time.Since(st0).Seconds())) + ` 秒</span></div><pre class="log">` + esc(tailLines(a.installLog(), 6)) + `</pre></div>`
 			refresh = `<meta http-equiv="refresh" content="3">`
 		case stg == "done":
-			body = `<div class="panel"><h2>镜像制作完成</h2><div class="done"><div class="ok"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M4 12l5 5L20 7"/></svg></div><div class="big">已生成 /mnt/disk/opentci-image.iso</div><div class="sub">可在已装系统中把它上传到控制台，或直接分发给其它终端导入。</div><div class="acts"><a class="btn" href="/install">返回</a></div></div></div>`
+			body = `<div class="panel"><h2>镜像制作完成</h2><div class="done"><div class="ok"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M4 12l5 5L20 7"/></svg></div><div class="big">qcow2 镜像已写入 U 盘</div><div class="sub">文件名见 U 盘根目录（MisakaOS-*.qcow2），可插到其它终端导入或上传控制台下发。</div><div class="acts"><a class="btn" href="/install">返回</a></div></div></div>`
 		default:
 			body = `<div class="panel"><h2>镜像制作失败</h2><div class="big err" style="text-align:center">制作失败（退出码 ` + itoa(ex) + `）</div><pre class="log">` + esc(tailLines(a.installLog(), 6)) + `</pre><div class="acts"><a class="btn" href="/install?view=image">返回重试</a></div></div>`
 		}
 	case q.Get("view") == "image":
-		body = `<div class="panel"><h2>制作系统镜像</h2><div class="ptext" style="margin-bottom:14px">把当前安装介质制作成可分发的系统镜像（qcow2），供控制台批量下发。</div><div class="kv"><b>介质</b><span>当前 Live 介质</span></div><div class="kv"><b>输出</b><span>/mnt/disk/opentci-image.qcow2</span></div><div class="acts" style="margin-top:16px"><a class="btn" href="/install/op?op=image">开始制作</a><a class="btn ghost" href="/install">返回</a></div></div>`
+		src := common.Env("OTCI_IMAGE_SRC", imageMakerSource())
+		var usbs strings.Builder
+		for _, u := range usbTargets() {
+			n, _ := u["name"].(string)
+			sz, _ := u["size"].(string)
+			usbs.WriteString(`<div class="row" style="display:flex;gap:12px;align-items:center;margin:8px 0"><span style="flex:1;font-size:14px">/dev/` + esc(n) + ` <span style="color:#9db6e0;font-size:12px">` + esc(sz) + `</span></span><a class="btn" href="/install/op?op=image&usb=/dev/` + esc(n) + `">输出到 U 盘</a></div>`)
+		}
+		if usbs.Len() == 0 {
+			usbs.WriteString(`<div style="color:#9db6e0;font-size:13px">未检测到 U 盘。插入 U 盘后刷新。</div>`)
+		}
+		body = `<div class="panel"><h2>制作系统镜像</h2><div class="ptext" style="margin-bottom:14px">把当前系统转换成 qcow2 镜像并写入 U 盘（qemu-img convert，2MB 对齐，与原厂 ImageMaker 同流程）。</div><div class="kv"><b>来源</b><span>` + esc(src) + `</span></div><div class="kv"><b>输出格式</b><span>qcow2（MisakaOS-<时间戳>.qcow2，重名自动加 (N)）</span></div><div style="margin-top:14px"><h3 style="font-size:15px;color:#cfe0ff;margin:0 0 8px">U 盘目标</h3>` + usbs.String() + `</div><div class="acts" style="margin-top:16px"><a class="btn ghost" href="/install">返回</a></div></div>`
 	default:
 		// entry page, like the original InstallEntry index: 请确认您的操作 with two options
 		body = `<div class="panel"><h2>请确认您的操作</h2><div class="ptext" style="margin-bottom:16px">选择安装程序要执行的任务</div>
@@ -179,6 +237,61 @@ func (a *Agent) installHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(page))
+}
+
+// imageMakerUSB picks the first USB partition with free space (the U 盘 target).
+func imageMakerUSB() string {
+	for _, t := range usbTargets() {
+		if n, _ := t["name"].(string); n != "" {
+			return "/dev/" + n
+		}
+	}
+	return ""
+}
+
+// imageMakerDest mounts the USB partition and returns the qcow2 destination
+// path, deduping names like the original (name.qcow2, name(1).qcow2, ...).
+func imageMakerDest(usbPart string) string {
+	mnt := "/mnt/usbimg"
+	_ = os.MkdirAll(mnt, 0o755)
+	if out, err := exec.Command("mount", usbPart, mnt).CombinedOutput(); err != nil {
+		// already mounted or unsupported fs: try rw remount via udevil-style fallback
+		if out2, err2 := exec.Command("mount", "-o", "remount,rw", usbPart, mnt).CombinedOutput(); err2 != nil {
+			_ = out
+			_ = out2
+			return ""
+		}
+	}
+	name := "MisakaOS-" + time.Now().Format("20060102150405") + ".qcow2"
+	for i := 1; ; i++ {
+		if _, err := os.Stat(filepath.Join(mnt, name)); err != nil {
+			break
+		}
+		name = fmt.Sprintf("MisakaOS-%s(%d).qcow2", time.Now().Format("20060102150405"), i)
+	}
+	return filepath.Join(mnt, name)
+}
+
+// writeImageMeta adds the markId/versionId sidecar like image_meta_tool does.
+func (a *Agent) writeImageMeta(qcow2 string) {
+	meta := map[string]any{
+		"markId": common.RandomID(32), "versionId": common.RandomID(32),
+		"fileName": filepath.Base(qcow2), "format": "qcow2", "osType": "MisakaOS",
+		"createdAt": common.Now(),
+	}
+	_ = common.AtomicWriteFile(qcow2+".yaml", []byte(mustJSONYAML(meta)), 0o644)
+}
+
+func mustJSONYAML(m map[string]any) string {
+	// minimal flat yaml: key: value lines (enough for enum_image.sh-style readers)
+	keys := []string{"markId", "versionId", "fileName", "format", "osType", "createdAt"}
+	var sb strings.Builder
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			sb.WriteString(k + ": " + fmt.Sprint(v) + "\n")
+		}
+	}
+	return sb.String()
 }
 
 func confirmDisk(name string) bool {
@@ -204,13 +317,23 @@ func (a *Agent) installOp(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch q.Get("op") {
 	case "image":
-		// 制作系统镜像: copy the live medium to the data disk (distributable image)
-		src := common.Env("OTCI_IMAGE_SRC", "/dev/sr0")
-		dst := filepath.Join(a.cfg.DiskDir, "opentci-image.iso")
+		// 制作系统镜像 (like the original local_make_image/raw_to_qcow2): convert the
+		// system source to qcow2 onto the removable USB target with qemu-img.
+		src := common.Env("OTCI_IMAGE_SRC", imageMakerSource())
+		usb := common.FirstNonEmpty(q.Get("usb"), imageMakerUSB())
+		if src == "" || usb == "" {
+			http.Error(w, "no image source or USB target", http.StatusBadRequest)
+			return
+		}
+		dst := imageMakerDest(usb)
+		if dst == "" {
+			http.Error(w, "cannot mount USB target", http.StatusBadRequest)
+			return
+		}
 		a.instMu.Lock()
 		if a.instStage == "running" {
 			a.instMu.Unlock()
-			http.Redirect(w, r, "/install?view=image", http.StatusSeeOther)
+			http.Redirect(w, r, "/install?view=image-progress", http.StatusSeeOther)
 			return
 		}
 		a.instStage, a.instDisk, a.instExit, a.instStarted = "running", "镜像", 0, time.Now()
@@ -220,7 +343,9 @@ func (a *Agent) installOp(w http.ResponseWriter, r *http.Request) {
 			if logf, err := os.Create(a.installLog()); err != nil {
 				code = 1
 			} else {
-				cmd := exec.Command("dd", "if="+src, "of="+dst, "bs=4M", "status=none")
+				defer logf.Close()
+				// qemu-img convert gives the sparse qcow2 like the original (2MB-aligned raw in, cluster-size qcow2 out)
+				cmd := exec.Command("qemu-img", "convert", "-p", "-f", "raw", "-O", "qcow2", src, dst)
 				cmd.Stdout, cmd.Stderr = logf, logf
 				if err := cmd.Run(); err != nil {
 					code = 1
@@ -228,7 +353,9 @@ func (a *Agent) installOp(w http.ResponseWriter, r *http.Request) {
 						code = ee.ExitCode()
 					}
 				}
-				_ = logf.Close()
+				if code == 0 {
+					a.writeImageMeta(dst)
+				}
 			}
 			a.instMu.Lock()
 			a.instExit = code
