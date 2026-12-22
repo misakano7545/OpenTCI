@@ -53,10 +53,25 @@ func TestInstallGUI(t *testing.T) {
 	srv := httptest.NewServer(a.localMux())
 	defer srv.Close()
 
+	// entry page (原厂第一页): 请确认您的操作 → 安装云桌面系统 / 制作系统镜像
 	_, body := getBody(t, srv.URL+"/install")
-	for _, want := range []string{"OpenTCI 云桌面系统 V" + common.BuildVersion + " 安装", "/dev/sda", "100.0 GB", "TestDisk", "安装到此磁盘"} {
+	for _, want := range []string{"请确认您的操作", "安装云桌面系统", "制作系统镜像"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("install page missing %q", want)
+			t.Errorf("entry page missing %q", want)
+		}
+	}
+	// disk list moved to ?view=disks
+	_, body = getBody(t, srv.URL+"/install?view=disks")
+	for _, want := range []string{"/dev/sda", "100.0 GB", "TestDisk", "安装到此磁盘"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("disk page missing %q", want)
+		}
+	}
+	// image maker view
+	_, body = getBody(t, srv.URL+"/install?view=image")
+	for _, want := range []string{"制作系统镜像", "开始制作"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("image view missing %q", want)
 		}
 	}
 	for _, bad := range []string{"/dev/sdb", "sr0"} {

@@ -135,7 +135,7 @@ func (a *Agent) installHandler(w http.ResponseWriter, r *http.Request) {
 		body = `<div class="panel"><h2>确认安装到 /dev/` + esc(confirm) + `</h2>
 <div class="warn">将清空整块磁盘 /dev/` + esc(confirm) + `（` + esc(diskSize(confirm)) + `）并安装 ` + esc(b.Title) + ` ` + esc(b.Edition) + `。<br>磁盘上原有数据将全部丢失，此操作不可撤销。</div>
 <div class="acts"><a class="btn" href="/install/op?op=start&disk=` + esc(confirm) + `">确认安装</a><a class="btn ghost" href="/install">取消</a></div></div>`
-	default:
+	case q.Get("view") == "disks":
 		var cards strings.Builder
 		disks := installDisks()
 		for _, d := range disks {
@@ -148,8 +148,29 @@ func (a *Agent) installHandler(w http.ResponseWriter, r *http.Request) {
 			cards.WriteString(`<div style="width:100%;text-align:center;color:#9db6e0">未检测到可安装的磁盘</div>`)
 		}
 		body = `<div class="panel"><h2>` + esc(b.Title) + ` ` + esc(b.Edition) + ` 安装</h2><div class="ptext" style="margin-bottom:16px">选择要安装到的磁盘（整盘将被清空）</div><div class="cards">` + cards.String() + `</div></div>`
+	case q.Get("view") == "image-progress":
+		a.instMu.Lock()
+		stg, ex, st0 := a.instStage, a.instExit, a.instStarted
+		a.instMu.Unlock()
+		switch {
+		case stg == "running":
+			body = `<div class="panel"><h2>正在制作系统镜像</h2><div class="prog"><i></i></div><div class="ptext">正在把安装介质复制到数据盘 …<span class="muted">已用时 ` + itoa(int(time.Since(st0).Seconds())) + ` 秒</span></div><pre class="log">` + esc(tailLines(a.installLog(), 6)) + `</pre></div>`
+			refresh = `<meta http-equiv="refresh" content="3">`
+		case stg == "done":
+			body = `<div class="panel"><h2>镜像制作完成</h2><div class="done"><div class="ok"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M4 12l5 5L20 7"/></svg></div><div class="big">已生成 /mnt/disk/opentci-image.iso</div><div class="sub">可在已装系统中把它上传到控制台，或直接分发给其它终端导入。</div><div class="acts"><a class="btn" href="/install">返回</a></div></div></div>`
+		default:
+			body = `<div class="panel"><h2>镜像制作失败</h2><div class="big err" style="text-align:center">制作失败（退出码 ` + itoa(ex) + `）</div><pre class="log">` + esc(tailLines(a.installLog(), 6)) + `</pre><div class="acts"><a class="btn" href="/install?view=image">返回重试</a></div></div>`
+		}
+	case q.Get("view") == "image":
+		body = `<div class="panel"><h2>制作系统镜像</h2><div class="ptext" style="margin-bottom:14px">把当前安装介质制作成可分发的系统镜像（qcow2），供控制台批量下发。</div><div class="kv"><b>介质</b><span>当前 Live 介质</span></div><div class="kv"><b>输出</b><span>/mnt/disk/opentci-image.qcow2</span></div><div class="acts" style="margin-top:16px"><a class="btn" href="/install/op?op=image">开始制作</a><a class="btn ghost" href="/install">返回</a></div></div>`
+	default:
+		// entry page, like the original InstallEntry index: 请确认您的操作 with two options
+		body = `<div class="panel"><h2>请确认您的操作</h2><div class="ptext" style="margin-bottom:16px">选择安装程序要执行的任务</div>
+<div class="cards" style="justify-content:center">
+<a class="card" style="color:#e8f0ff;text-decoration:none" href="/install?view=disks"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#9cc0ff" stroke-width="1.4"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12h10M7 15h4"/></svg><div class="name" style="font-size:16px;margin-top:10px">安装云桌面系统</div><div class="size" style="font-size:12px;color:#9db6e0;margin-top:6px">把本系统安装到本地磁盘</div></a>
+<a class="card" style="color:#e8f0ff;text-decoration:none" href="/install?view=image"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#9cc0ff" stroke-width="1.4"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><div class="name" style="font-size:16px;margin-top:10px">制作系统镜像</div><div class="size" style="font-size:12px;color:#9db6e0;margin-top:6px">把当前介质制作为可分发的镜像</div></a>
+</div></div>`
 	}
-
 	pairs := append(a.devicePairs(), [2]string{"启动方式", "安装介质 (Live)"})
 	dock := `<div class="dock"><a href="/install?view=about"><i>` + icoAbout + `</i>关于</a><a href="/install/op?op=poweroff"><i>` + icoPower + `</i>电源</a></div>`
 	page := uiPage(b, shellCSS+installCSS, brandHeader(b, pairs)+`<div class="main">`+body+`</div>`+dock)
@@ -182,6 +203,44 @@ func diskSize(name string) string {
 func (a *Agent) installOp(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch q.Get("op") {
+	case "image":
+		// 制作系统镜像: copy the live medium to the data disk (distributable image)
+		src := common.Env("OTCI_IMAGE_SRC", "/dev/sr0")
+		dst := filepath.Join(a.cfg.DiskDir, "opentci-image.iso")
+		a.instMu.Lock()
+		if a.instStage == "running" {
+			a.instMu.Unlock()
+			http.Redirect(w, r, "/install?view=image", http.StatusSeeOther)
+			return
+		}
+		a.instStage, a.instDisk, a.instExit, a.instStarted = "running", "镜像", 0, time.Now()
+		a.instMu.Unlock()
+		go func() {
+			code := 0
+			if logf, err := os.Create(a.installLog()); err != nil {
+				code = 1
+			} else {
+				cmd := exec.Command("dd", "if="+src, "of="+dst, "bs=4M", "status=none")
+				cmd.Stdout, cmd.Stderr = logf, logf
+				if err := cmd.Run(); err != nil {
+					code = 1
+					if ee, ok := err.(*exec.ExitError); ok {
+						code = ee.ExitCode()
+					}
+				}
+				_ = logf.Close()
+			}
+			a.instMu.Lock()
+			a.instExit = code
+			if code == 0 {
+				a.instStage = "done"
+			} else {
+				a.instStage = "failed"
+			}
+			a.instMu.Unlock()
+		}()
+		http.Redirect(w, r, "/install?view=image-progress", http.StatusSeeOther)
+		return
 	case "start":
 		disk := q.Get("disk")
 		if !confirmDisk(disk) {
