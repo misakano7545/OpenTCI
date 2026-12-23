@@ -19,9 +19,19 @@ if [ -f /cow/.tci_pending_reset ]; then
 fi
 
 # Resolve through the same table used by the Go agent and boot scripts.
+# EFI flags (BootGuestOSStatus / BootGuestOS / BootHostForceOnce / CtrlF5Status)
+# come from the variable store; without them --Fix / --UpdateOS never trigger.
+efi_flag() {
+    /usr/local/bin/otci-guesttool efivar get "$1" 2>/dev/null | sed -n 's/.*"value"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1
+}
 if [ -x /usr/local/bin/otci-guesttool ]; then
     # shellcheck disable=SC2086
-    /usr/local/bin/otci-guesttool bootmode --bootenv "$bootenv" $pending > /run/otci/boot-decision.json 2>/dev/null || true
+    /usr/local/bin/otci-guesttool bootmode --bootenv "$bootenv" \
+        --guest-status "$(efi_flag BootGuestOSStatus)" \
+        --boot-guestos "$(efi_flag BootGuestOS)" \
+        --force-once "$(efi_flag BootHostForceOnce)" \
+        --ctrl-f5 "$(efi_flag CtrlF5Status)" \
+        $pending > /run/otci/boot-decision.json 2>/dev/null || true
 fi
 if [ ! -s /run/otci/boot-decision.json ]; then
     printf '{"bootenv":"%s","mode":"normal","action":"--Run","target":"hostos","reason":"fallback"}\n' "$bootenv" > /run/otci/boot-decision.json
