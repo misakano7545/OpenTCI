@@ -1,6 +1,7 @@
 package guesttool
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -113,5 +114,56 @@ func TestImageMakerTooSmallTarget(t *testing.T) {
 	}
 	if !strings.Contains(body, "U 盘剩余空间不足") {
 		t.Fatalf("message missing: %.200s", body)
+	}
+}
+
+// defrag rewrites the qcow2 via qemu-img convert; collectLog uploads the
+// archive; the shell page renders the watermark and the benchmark form.
+func TestDefragCollectWatermark(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		if _, err2 := os.Stat(`C:\Program Files\qemu\qemu-img.exe`); err2 != nil {
+			t.Skip("qemu-img not installed")
+		}
+		t.Setenv("PATH", os.Getenv("PATH")+`;C:\Program Files\qemu`)
+	}
+	a := newTestAgent(t)
+	src := filepath.Join(a.cfg.DiskDir, "defrag.qcow2")
+	if err := os.WriteFile(src, make([]byte, 1<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("qemu-img", "convert", "-O", "qcow2", src, src+".tmp").CombinedOutput(); err != nil {
+		t.Skipf("qemu-img convert unavailable: %v %.100s", err, out)
+	}
+	_ = os.Rename(src+".tmp", src)
+	res, err := a.Dispatch("method.image.defrag", map[string]any{"name": "defrag.qcow2"})
+	if err != nil || res["defragged"] != "defrag.qcow2" {
+		t.Fatalf("defrag = %v %v", res, err)
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		if n == 0 {
+			t.Errorf("empty upload body")
+		}
+	}))
+	defer up.Close()
+	res, _ = a.Dispatch("method.log.collectLog", map[string]any{"uploadAddr": up.URL, "logName": "up"})
+	if res["uploaded"] != true {
+		t.Fatalf("collectLog upload = %v", res)
+	}
+	if _, err := a.Dispatch("method.screenWatermark.setSwitch", map[string]any{"enable": true, "text": "内部资料", "opacity": 30}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(a.localMux())
+	defer srv.Close()
+	_, body := getBody(t, srv.URL+"/shell")
+	if !strings.Contains(body, "内部资料") || !strings.Contains(body, `class="wm"`) {
+		t.Fatalf("watermark overlay missing")
+	}
+	_, body = getBody(t, srv.URL+"/shell?view=settings-benchmark")
+	if !strings.Contains(body, "网络测速") || !strings.Contains(body, `name="host"`) {
+		t.Fatalf("benchmark view missing")
+	}
+	if code, _ := getBody(t, srv.URL+"/shell/op?op=bench&host=127.0.0.1%3Breboot"); code != http.StatusBadRequest {
+		t.Fatalf("bad host should be 400, got %d", code)
 	}
 }

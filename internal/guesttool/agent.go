@@ -366,7 +366,7 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		return a.statusMonitor(params), nil
 	case "method.device.set.hide.drive":
 		_ = a.writeState("hide-drive.json", map[string]any{"markId": common.Str(params, "markId"), "versionId": common.Str(params, "versionId"), "driveLetter": common.Str(params, "driveLetter"), "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true}, nil
+		return map[string]any{"success": true, "accepted": true, "simulated": true}, nil
 	case "method.device.save.admin.pwd":
 		pw := common.FirstNonEmpty(common.Str(params, "newAdminPassword"), common.Str(params, "password"), common.Str(params, "adminPassword"))
 		if pw == "" {
@@ -385,7 +385,7 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		return a.systemAction("system.reboot", "reboot")
 	case "method.system.rebootToModifyImage":
 		_ = a.writeState("reboot-to-modify-image.json", map[string]any{"at": common.Now()})
-		return map[string]any{"success": true, "accepted": true}, nil
+		return map[string]any{"success": true, "accepted": true, "simulated": true}, nil
 	case "method.imageImport.listUDiskImages":
 		imgs := []map[string]any{}
 		for _, it := range a.listImages() {
@@ -403,22 +403,24 @@ func (a *Agent) Dispatch(method string, params map[string]any) (map[string]any, 
 		return map[string]any{"images": a.listImages()}, nil
 	case "method.image.downloadImage":
 		return a.downloadImage(params)
-	case "method.image.defrag", "method.image.delete.image.diff", "method.image.ignore":
+	case "method.image.defrag":
+		return a.defragImage(params)
+	case "method.image.delete.image.diff", "method.image.ignore":
 		_ = a.writeState("last-image-action.json", map[string]any{"method": method, "params": params, "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true}, nil
+		return map[string]any{"success": true, "accepted": true, "simulated": true}, nil
 	case "method.image.RestoreImageWhiteList":
 		_ = a.writeState("restore-image-whitelist.json", params)
 		return map[string]any{"success": true, "whitelist": params}, nil
 	case "method.filetransfer.pushFile.install", "method.filetransfer.pushFile.feedback", "method.filetransfer.pushFile.break", "method.software.install", "method.install.software":
 		_ = a.writeState("filetransfer.json", map[string]any{"method": method, "params": params, "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true, "taskId": common.RandomID(8)}, nil
+		return map[string]any{"success": true, "accepted": true, "simulated": true, "taskId": common.RandomID(8)}, nil
 	case "method.deviceCode.edit":
 		return a.deviceCodeEdit(params), nil
 	case "method.deviceCode.prepare":
 		return a.deviceCodePrepare(params), nil
 	case "method.deviceCode.start", "method.deviceCode.save", "method.deviceCode.finish", "method.deviceCode.clear":
 		_ = a.writeState("device-code.json", map[string]any{"method": method, "params": params, "at": common.Now()})
-		return map[string]any{"success": true, "accepted": true, "code": common.Str(params, "code")}, nil
+		return map[string]any{"success": true, "accepted": true, "simulated": true, "code": common.Str(params, "code")}, nil
 	case "method.software_activity.v2.activity.get":
 		return a.softwareActivity(params), nil
 	case "method.software_activity.v3.icon.get_by_software":

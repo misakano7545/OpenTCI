@@ -1,10 +1,14 @@
 package guesttool
 
 import (
+	"context"
+	"fmt"
 	"html"
 	"net/http"
+	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/misakano7545/OpenTCI/internal/common"
 )
@@ -22,6 +26,7 @@ const shellCSS = `.bar{display:flex;justify-content:space-between;align-items:ce
 .card .os{font-size:13px;color:#9cc0ff;margin-bottom:8px}.card .imgname{font-size:14px;word-break:break-all;min-height:42px}
 .cardbtns{display:flex;gap:8px;margin-top:12px}.cardbtns .btn{flex:1;padding:7px 0}
 .empty{text-align:center;padding:26px 0 10px}.empty .box{font-size:60px;opacity:.9}.empty-t{margin-top:12px;font-size:16px}.empty-s{margin-top:10px;font-size:13px;color:#9db6e0}.empty-s a{color:#60a5fa}
+.wm{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:9;font-size:64px;font-weight:700;color:#fff;letter-spacing:8px;transform:rotate(-24deg);white-space:nowrap}
 `
 
 const (
@@ -89,7 +94,7 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	case "settings":
 		body = a.settingsView(esc, info)
-	case "settings-default", "settings-restore", "settings-boot", "settings-connect", "settings-device", "settings-role", "settings-vdisk":
+	case "settings-default", "settings-restore", "settings-boot", "settings-connect", "settings-device", "settings-role", "settings-vdisk", "settings-benchmark":
 		a.settingsSubPage(w, view, esc, info)
 		return
 	default:
@@ -107,8 +112,19 @@ func (a *Agent) shellHandler(w http.ResponseWriter, r *http.Request) {
 		[2]string{"磁盘还原", restore},
 	)
 	dock := `<div class="dock"><a href="/"><i>` + icoAdmin + `</i>管理员</a><a href="/shell?view=net"><i>` + icoNet + `</i>网络</a><a href="/shell?view=settings"><i>` + icoSet + `</i>设置</a><a href="/shell?view=about"><i>` + icoAbout + `</i>关于</a><a href="/shell/op?op=poweroff"><i>` + icoPower + `</i>电源</a></div>`
+	wmLayer := ""
+	var wm map[string]any
+	if a.readState("watermark.json", &wm) && common.Bool(wm, "enabled", false) {
+		if txt, _ := wm["text"].(string); txt != "" {
+			op := common.Int(wm, "opacity", 30)
+			if op <= 0 {
+				op = 30
+			}
+			wmLayer = fmt.Sprintf(`<div class="wm" style="opacity:%.2f">%s</div>`, float64(op)/100, html.EscapeString(txt))
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(uiPage(b, shellCSS, brandHeader(b, pairs)+`<div class="main">`+body+`</div>`+dock)))
+	_, _ = w.Write([]byte(uiPage(b, shellCSS, brandHeader(b, pairs)+`<div class="main">`+body+`</div>`+dock+wmLayer)))
 }
 
 func (a *Agent) str(key string) string { s, _ := a.deviceInfo()[key].(string); return s }
@@ -161,6 +177,20 @@ func (a *Agent) shellOp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.shellMessage(w, "已确认为当前镜像", "下次启动进入该镜像。", "/shell?view=sync")
+	case "bench":
+		host := r.URL.Query().Get("host")
+		if host == "" || strings.ContainsAny(host, " \t;|&`$<>\"'\n") {
+			http.Error(w, "bad host", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "iperf3", "-c", host, "-p", "4632", "-t", "3", "-f", "M").CombinedOutput()
+		msg := string(out)
+		if err != nil {
+			msg = "测速失败: " + err.Error() + "\n" + msg
+		}
+		a.shellMessage(w, "网络测速", msg, "/shell?view=settings-benchmark")
 	case "sync-cancel":
 		a.syncCancel(nil)
 		a.shellMessage(w, "已取消", "", "/shell?view=sync")

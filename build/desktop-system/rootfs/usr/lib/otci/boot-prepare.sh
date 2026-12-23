@@ -34,9 +34,33 @@ dmode="$(/usr/local/bin/otci-guesttool mode 2>/dev/null | sed -n 's/.*"mode": "\
 printf '%s\n' "$dmode" > /run/otci/mode
 
 # Publish a simple boot-mode marker for init scripts and operators.
-mode="$(sed -n 's/.*"mode":"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | head -1)"
+mode="$(sed -n 's/.*"mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | head -1)"
 printf '%s\n' "${mode:-normal}" > /run/otci/boot-mode
 printf '%s\n' "$bootenv" > /run/otci/bootenv
+action="$(sed -n 's/.*"action"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /run/otci/boot-decision.json | head -1)"
+
+# One-shot boot hook kept on the data disk (original start_tc.sh runs $HOOKDIR/hook.sh).
+if [ -f /mnt/disk/hook/hook.sh ]; then
+    sh /mnt/disk/hook/hook.sh >> /run/otci/hook.log 2>&1 || true
+fi
+
+# --Fix: the guest OS was running when the host stopped. Repair the qcow2 images
+# with qemu-img check -r all (original MetaOSUI_run.sh --Fix / FirstStage) and
+# clear BootGuestOSStatus so the next boot is normal again.
+if [ "${action:-}" = "--Fix" ]; then
+    {
+        for img in /mnt/disk/*.qcow2; do
+            [ -f "$img" ] || continue
+            qemu-img check -r all "$img" 2>&1 || true
+        done
+        /usr/local/bin/otci-guesttool efivar set BootGuestOSStatus 0 >/dev/null 2>&1 || true
+    } > /run/otci/fix.log 2>&1
+fi
+
+# --UpdateOS: apply a staged rootfs update tarball from the data disk (local OTA).
+if [ "${action:-}" = "--UpdateOS" ] && [ -x /usr/lib/otci/ota-apply.sh ]; then
+    /usr/lib/otci/ota-apply.sh > /run/otci/ota.log 2>&1 || true
+fi
 
 # Apply a pending restore: drop delta files and clear the request flag.
 if [ -f /cow/.tci_pending_reset ]; then
@@ -76,6 +100,11 @@ if [ -x /usr/local/bin/otci-tci ]; then
         fi
         break
     done
+fi
+
+# Network diagnostic server on 4632 (original start_tc.sh runs iperf3 -s -p 4632).
+if command -v iperf3 >/dev/null 2>&1; then
+    iperf3 -s -p 4632 -D >/dev/null 2>&1 || true
 fi
 
 # Device name stored on the data disk, when present.

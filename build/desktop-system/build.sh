@@ -24,7 +24,7 @@ rootfs_apk_add "$rootfs" \
     qemu-img device-mapper kexec-tools e2fsprogs dosfstools parted ntfs-3g shadow \
     xorg-server xinit openbox xterm openssh openssl ifupdown-ng kmod grub grub-bios grub-efi efibootmgr \
     luakit font-wqy-zenhei \
-    "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
+    "iperf3?" "nbd?" "xf86-video-vesa?" "xf86-video-intel?" "xf86-video-qxl?" "xf86-video-dummy?" "dbus?"
 # x11vnc is a remote-display server; it is only for CI screen grabs and local
 # debugging, never part of the shipped TCI terminal (ADR-0004).
 if [ "${OTCI_DESKTOP_DEBUG_VNC:-0}" = "1" ]; then

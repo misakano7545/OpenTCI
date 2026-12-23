@@ -93,6 +93,7 @@ func (a *Agent) settingsView(esc func(string) string, info map[string]any) strin
 		card("镜像导入", "U 盘 / 本地镜像导入", "/shell?view=import") +
 		card("镜像同传", "终端之间互传镜像", "/shell?view=sync") +
 		card("远程协助", "浏览器 noVNC 查看本机屏幕", "/shell?view=vnc") +
+		card("网络测速", "iperf3 带宽测试（4632）", "/shell?view=settings-benchmark") +
 		`</div></div>`
 }
 
@@ -216,6 +217,11 @@ func (a *Agent) settingsSubPage(w http.ResponseWriter, view string, esc func(str
 			`<div class="kv kv2"><b>当前</b><span>`+esc(strState(a, "property.json", "device_role"))+`</span></div>`,
 			`<div class="row"><label>角色</label><select name="deviceRole"><option value="student">学生机</option><option value="teacher">教师机</option><option value="standby">备用机</option></select></div>`,
 			"save-role")
+	case "settings-benchmark":
+		a.formPage(w, "网络测速",
+			`<div class="kv kv2"><b>说明</b><span>对端需运行 iperf3 -s -p 4632（本机启动时已自动监听）</span></div>`,
+			`<div class="row"><label>对端地址</label><input name="host" size="24" placeholder="192.168.1.10"></div>`,
+			"bench")
 	case "settings-vdisk":
 		d, _ := a.Dispatch("method.shareDataDisk.get", nil)
 		lst, _ := d["shareDiskList"].([]any)

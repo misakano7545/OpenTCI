@@ -5,7 +5,10 @@ package guesttool
 // data builders used by the software_activity HTTP handlers.
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -198,12 +201,12 @@ func cpDownloadImage(a *Agent, p map[string]any) (map[string]any, error) {
 	}
 	id := common.RandomID(10)
 	_ = a.writeState("cp-download-"+id+".json", map[string]any{"id": id, "params": p, "status": "accepted", "at": common.Now()})
-	return ok(map[string]any{"accepted": true, "taskId": id}), nil
+	return ok(map[string]any{"accepted": true, "simulated": true, "taskId": id}), nil
 }
 
 func cpUploadImage(a *Agent, p map[string]any) (map[string]any, error) {
 	_ = a.writeState("cp-upload.json", map[string]any{"params": p, "at": common.Now()})
-	return ok(map[string]any{"accepted": true, "images": p["imageInfos"]}), nil
+	return ok(map[string]any{"accepted": true, "simulated": true, "images": p["imageInfos"]}), nil
 }
 
 func setDefaultImage(a *Agent, p map[string]any) (map[string]any, error) {
@@ -629,7 +632,7 @@ func deviceSetUserName(a *Agent, p map[string]any) (map[string]any, error) {
 
 func imageCopy(a *Agent, p map[string]any) (map[string]any, error) {
 	_ = a.writeState("image-copy.json", map[string]any{"params": p, "at": common.Now()})
-	return ok(map[string]any{"accepted": true, "taskId": common.RandomID(8)}), nil
+	return ok(map[string]any{"accepted": true, "simulated": true, "taskId": common.RandomID(8)}), nil
 }
 
 func netSwitchMode(a *Agent, p map[string]any) (map[string]any, error) {
@@ -655,5 +658,40 @@ func netTopoClear(a *Agent, p map[string]any) (map[string]any, error) {
 
 func commonSync(a *Agent, p map[string]any) (map[string]any, error) {
 	_ = a.writeState("common-sync.json", map[string]any{"params": p, "at": common.Now()})
-	return ok(map[string]any{"accepted": true}), nil
+	return ok(map[string]any{"accepted": true, "simulated": true}), nil
+}
+
+// defragImage rewrites a qcow2 image through qemu-img convert (drops unused
+// clusters) and swaps the result in place, like the original defrag toolchain.
+func (a *Agent) defragImage(params map[string]any) (map[string]any, error) {
+	name := safeImageName(common.FirstNonEmpty(common.Str(params, "name"), common.Str(params, "imageAliasName"), common.Str(params, "imageName")))
+	if name == "" {
+		var cur map[string]any
+		if a.readState("current-image.json", &cur) {
+			name, _ = cur["imageAliasName"].(string)
+		}
+	}
+	if name == "" {
+		return nil, errors.New("没有可整理的镜像")
+	}
+	path := filepath.Join(a.cfg.DiskDir, name)
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, errors.New("镜像不存在")
+	}
+	before := st.Size()
+	tmp := path + ".defrag.tmp"
+	if out, err := exec.Command("qemu-img", "convert", "-O", "qcow2", path, tmp).CombinedOutput(); err != nil {
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("qemu-img convert: %v: %.200s", err, out)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return nil, err
+	}
+	after := before
+	if fi, err := os.Stat(path); err == nil {
+		after = fi.Size()
+	}
+	return ok(map[string]any{"defragged": name, "before": before, "after": after}), nil
 }

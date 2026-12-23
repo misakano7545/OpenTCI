@@ -10,11 +10,14 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -241,6 +244,13 @@ func (a *Agent) collectLog(params map[string]any) map[string]any {
 		res["state"], res["code"], res["message"], res["success"] = 1, "1", err.Error(), false
 	} else {
 		res["file"], res["size"] = p, size
+		if addr := common.Str(params, "uploadAddr"); addr != "" {
+			if uerr := uploadArchive(addr, p); uerr != nil {
+				res["uploaded"], res["uploadError"] = false, uerr.Error()
+			} else {
+				res["uploaded"] = true
+			}
+		}
 	}
 	_ = a.writeState("collect-log.json", map[string]any{
 		"uploadAddr": common.Str(params, "uploadAddr"), "logName": name,
@@ -308,4 +318,30 @@ func tarGzDir(dst, root, skipDir string) (int64, error) {
 		return 0, err
 	}
 	return st.Size(), nil
+}
+
+// uploadArchive POSTs a packed log archive to the upload address given by the
+// collectLog request (RE request field uploadAddr).
+func uploadArchive(addr, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	req, err := http.NewRequest(http.MethodPost, addr, f)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/gzip")
+	req.Header.Set("Content-Disposition", "attachment; filename="+filepath.Base(path))
+	cl := &http.Client{Timeout: 10 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return errors.New("upload HTTP " + strconv.Itoa(resp.StatusCode))
+	}
+	return nil
 }

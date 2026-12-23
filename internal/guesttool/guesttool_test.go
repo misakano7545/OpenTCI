@@ -958,6 +958,7 @@ func TestREMethodConformance(t *testing.T) {
 		"method.image.downloadImage":                      true,
 		"method.device.rename":                            true,
 		"method.image.synchronousTransfer.confirmReceive": true, // nothing received yet
+		"method.image.defrag":                             true, // needs a real image name
 	}
 	for method, fields := range doc.Methods {
 		params := map[string]any{}
